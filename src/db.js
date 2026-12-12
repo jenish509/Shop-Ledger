@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { normalizeTransactionType } = require('./csv');
+const { FIXED_SHOP_NAME, FIXED_CURRENCY } = require('./utils');
 
 function hashPin(pin) {
   return crypto.createHash('sha256').update(`shop-ledger:${String(pin)}`).digest('hex');
@@ -97,11 +98,13 @@ function createLedgerDb(dbPath) {
   `);
 
   const ensureSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
-  ensureSetting.run('shop_name', 'My Shop Ledger');
-  ensureSetting.run('currency', '₹');
+  ensureSetting.run('shop_name', FIXED_SHOP_NAME);
+  ensureSetting.run('currency', FIXED_CURRENCY);
   ensureSetting.run('owner_name', '');
   ensureSetting.run('pin_hash', '');
   ensureSetting.run('webhook_token', crypto.randomBytes(16).toString('hex'));
+  db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(FIXED_SHOP_NAME, 'shop_name');
+  db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(FIXED_CURRENCY, 'currency');
 
   function getSetting(key) {
     const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
@@ -115,24 +118,15 @@ function createLedgerDb(dbPath) {
 
   function getSettings() {
     return {
-      shopName: getSetting('shop_name') || 'My Shop Ledger',
-      currency: getSetting('currency') || '₹',
-      ownerName: getSetting('owner_name') || '',
+      shopName: FIXED_SHOP_NAME,
+      currency: FIXED_CURRENCY,
+      ownerName: '',
       pinEnabled: Boolean(getSetting('pin_hash')),
       webhookToken: getSetting('webhook_token'),
     };
   }
 
   function updateSettings(patch = {}) {
-    if (typeof patch.shopName === 'string' && patch.shopName.trim()) {
-      setSetting('shop_name', patch.shopName.trim().slice(0, 80));
-    }
-    if (typeof patch.currency === 'string' && patch.currency.trim()) {
-      setSetting('currency', patch.currency.trim().slice(0, 6));
-    }
-    if (typeof patch.ownerName === 'string') {
-      setSetting('owner_name', patch.ownerName.trim().slice(0, 80));
-    }
     if (patch.clearPin === true) {
       setSetting('pin_hash', '');
     } else if (typeof patch.pin === 'string' && patch.pin.trim()) {

@@ -2,6 +2,9 @@
 
 const crypto = require('node:crypto');
 
+const FIXED_SHOP_NAME = 'Kashish Night Wear';
+const FIXED_CURRENCY = '₹';
+
 function hashPin(pin) {
   return crypto.createHash('sha256').update(`shop-ledger:${String(pin)}`).digest('hex');
 }
@@ -97,6 +100,8 @@ function filterAndSortCustomers(customers, { search = '', filter = 'all', sort =
 }
 
 module.exports = {
+  FIXED_SHOP_NAME,
+  FIXED_CURRENCY,
   hashPin,
   normalizePhone,
   phoneMatchKey,

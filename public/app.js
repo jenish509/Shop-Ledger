@@ -4,7 +4,7 @@
   const Offline = window.OfflineStore;
 
   const state = {
-    settings: { shopName: 'My Shop Ledger', currency: '₹', ownerName: '', pinEnabled: false, webhookToken: '' },
+    settings: { shopName: 'Kashish Night Wear', currency: '₹', ownerName: '', pinEnabled: false, webhookToken: '' },
     baseSnapshot: null,
     summary: null,
     customers: [],
@@ -722,9 +722,12 @@
   function renderHeaderAndKpis() {
     const s = state.settings;
     const sum = state.summary;
-    el('shopNameHeading').textContent = s.shopName || 'My Shop Ledger';
-    el('pinShopTitle').textContent = s.shopName || 'My Shop Ledger';
-    document.title = `${s.shopName || 'Shop Ledger'} — Auto-Sync`;
+    const shopName = 'Kashish Night Wear';
+    state.settings.shopName = shopName;
+    state.settings.currency = '₹';
+    el('shopNameHeading').textContent = shopName;
+    el('pinShopTitle').textContent = shopName;
+    document.title = `${shopName} — Auto-Sync`;
 
     el('btnLockNow').classList.toggle('hidden', !s.pinEnabled);
 
@@ -1098,9 +1101,6 @@
 
   function openSettingsModal() {
     el('settingServerUrl').value = getApiBase();
-    el('settingShopName').value = state.settings.shopName || '';
-    el('settingCurrency').value = state.settings.currency || '₹';
-    el('settingOwnerName').value = state.settings.ownerName || '';
     el('settingNewPin').value = '';
     el('pinStatusHelp').textContent = state.settings.pinEnabled
       ? 'PIN protection is currently ENABLED. Enter a new PIN to change it, or click Disable PIN.'
@@ -1536,15 +1536,13 @@
         return;
       }
 
-      const body = {
-        shopName: el('settingShopName').value,
-        currency: el('settingCurrency').value,
-        ownerName: el('settingOwnerName').value,
-      };
+      const body = {};
       const newPin = el('settingNewPin').value.trim();
       if (newPin) body.pin = newPin;
       try {
-        await api('/api/settings', { method: 'PATCH', body });
+        if (Object.keys(body).length > 0) {
+          await api('/api/settings', { method: 'PATCH', body });
+        }
         if (newPin) {
           const pinHash = await Offline.hashPinLocal(newPin);
           await Offline.saveAuthCache({ pinEnabled: true, pinHash });
@@ -1589,25 +1587,6 @@
     };
 
     el('btnLoadDemo').addEventListener('click', handleLoadDemo);
-    el('btnSettingsLoadDemo').addEventListener('click', async () => {
-      await handleLoadDemo();
-      closeModal('settingsModal');
-    });
-
-    el('btnSettingsClearData').addEventListener('click', async () => {
-      if (!window.confirm('Clear ALL customers and transactions from the ledger?')) return;
-      try {
-        await api('/api/demo/clear', { method: 'POST' });
-        await Offline.clearQueue();
-        state.selectedCustomerId = null;
-        state.selectedCustomer = null;
-        closeModal('settingsModal');
-        showToast('Ledger cleared');
-        await refreshAll();
-      } catch (err) {
-        showToast(err.message);
-      }
-    });
 
     document.querySelectorAll('.modal-close').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.close));

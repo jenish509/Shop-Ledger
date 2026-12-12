@@ -247,7 +247,8 @@ test('PIN lock protects API routes while keeping webhook functional', async () =
       headers: { 'X-Ledger-Session': goodUnlock.data.token },
     });
     assert.equal(unlockedState.status, 200);
-    assert.equal(unlockedState.data.settings.shopName, 'Gupta General Store');
+    assert.equal(unlockedState.data.settings.shopName, 'Kashish Night Wear');
+    assert.equal(unlockedState.data.settings.currency, '₹');
     assert.equal(unlockedState.data.summary.totalReceivablePaise, 5000);
   } finally {
     await new Promise((resolve) => server.close(resolve));

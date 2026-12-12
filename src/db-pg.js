@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const { Pool } = require('pg');
 const { normalizeTransactionType } = require('./csv');
 const {
+  FIXED_SHOP_NAME,
+  FIXED_CURRENCY,
   hashPin,
   normalizePhone,
   phoneMatchKey,
@@ -66,8 +68,8 @@ function createPostgresLedgerDb(connectionString) {
         `);
 
         const defaults = [
-          ['shop_name', 'My Shop Ledger'],
-          ['currency', '₹'],
+          ['shop_name', FIXED_SHOP_NAME],
+          ['currency', FIXED_CURRENCY],
           ['owner_name', ''],
           ['pin_hash', ''],
           ['webhook_token', crypto.randomBytes(16).toString('hex')],
@@ -75,6 +77,8 @@ function createPostgresLedgerDb(connectionString) {
         for (const [k, v] of defaults) {
           await pool.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [k, v]);
         }
+        await pool.query('UPDATE settings SET value = $1 WHERE key = $2', [FIXED_SHOP_NAME, 'shop_name']);
+        await pool.query('UPDATE settings SET value = $1 WHERE key = $2', [FIXED_CURRENCY, 'currency']);
       })().catch((err) => {
         schemaPromise = null;
         throw err;
@@ -104,24 +108,15 @@ function createPostgresLedgerDb(connectionString) {
     const res = await query('SELECT key, value FROM settings');
     const map = new Map(res.rows.map((r) => [r.key, r.value]));
     return {
-      shopName: map.get('shop_name') || 'My Shop Ledger',
-      currency: map.get('currency') || '₹',
-      ownerName: map.get('owner_name') || '',
+      shopName: FIXED_SHOP_NAME,
+      currency: FIXED_CURRENCY,
+      ownerName: '',
       pinEnabled: Boolean(map.get('pin_hash')),
       webhookToken: map.get('webhook_token') || '',
     };
   }
 
   async function updateSettings(patch = {}) {
-    if (typeof patch.shopName === 'string' && patch.shopName.trim()) {
-      await setSetting('shop_name', patch.shopName.trim().slice(0, 80));
-    }
-    if (typeof patch.currency === 'string' && patch.currency.trim()) {
-      await setSetting('currency', patch.currency.trim().slice(0, 6));
-    }
-    if (typeof patch.ownerName === 'string') {
-      await setSetting('owner_name', patch.ownerName.trim().slice(0, 80));
-    }
     if (patch.clearPin === true) {
       await setSetting('pin_hash', '');
     } else if (typeof patch.pin === 'string' && patch.pin.trim()) {

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0f766e" />
-  <title>Shop Khata Ledger — Auto-Sync</title>
+  <title>Kashish Night Wear — Auto-Sync</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./styles.css" />
@@ -14,7 +14,7 @@
   <div id="pinLockScreen" class="pin-overlay hidden" aria-live="polite">
     <div class="pin-card">
       <div class="pin-badge">🔒 Protected Ledger</div>
-      <h1 id="pinShopTitle">My Shop Ledger</h1>
+      <h1 id="pinShopTitle">Kashish Night Wear</h1>
       <p class="muted">Enter your shop PIN to view and update entries.</p>
       <form id="pinUnlockForm" class="stack-sm">
         <input
@@ -41,7 +41,7 @@
           <img src="./icon.svg" alt="" class="brand-logo" />
           <div>
             <div class="brand-title-row">
-              <h1 id="shopNameHeading">My Shop Ledger</h1>
+              <h1 id="shopNameHeading">Kashish Night Wear</h1>
               <span id="liveBadge" class="live-badge connecting" title="Real-time sync status">
                 <span class="live-dot"></span>
                 <span id="liveText">Connecting</span>
@@ -388,33 +388,12 @@
         <button type="button" class="btn btn-icon modal-close" data-close="settingsModal">✕</button>
       </div>
       <form id="settingsForm" class="stack-md">
-        <label class="field">
-          <span>Shop Name</span>
-          <input id="settingShopName" type="text" placeholder="My Shop Ledger" required />
-        </label>
-        <div class="row-2">
-          <label class="field">
-            <span>Currency Symbol</span>
-            <select id="settingCurrency">
-              <option value="₹">₹ (INR)</option>
-              <option value="$">$ (USD)</option>
-              <option value="€">€ (EUR)</option>
-              <option value="£">£ (GBP)</option>
-              <option value="AED ">AED</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Owner / Father's Name</span>
-            <input id="settingOwnerName" type="text" placeholder="Optional" />
-          </label>
-        </div>
-
         <div class="card-section">
           <h4>Server Connection (For Mobile App / APK)</h4>
-          <p class="muted">Leave blank in a web browser. In the Android APK, enter your Render URL (e.g. https://your-shop.onrender.com) or local Wi-Fi URL.</p>
+          <p class="muted">Leave blank in a web browser. In the Android APK, enter your Render URL (e.g. https://shop-ledger-qnth.onrender.com) or local Wi-Fi URL.</p>
           <label class="field">
             <span>Server URL</span>
-            <input id="settingServerUrl" type="url" placeholder="https://shop-khata-ledger.onrender.com" />
+            <input id="settingServerUrl" type="url" placeholder="https://shop-ledger-qnth.onrender.com" />
           </label>
         </div>
 
@@ -424,14 +403,6 @@
           <div class="row-2">
             <input id="settingNewPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="New PIN (4-8 digits)" />
             <button type="button" id="btnClearPin" class="btn btn-secondary">Disable PIN</button>
-          </div>
-        </div>
-
-        <div class="card-section">
-          <h4>Demo &amp; Data Management</h4>
-          <div class="row-wrap">
-            <button type="button" id="btnSettingsLoadDemo" class="btn btn-secondary btn-sm">Load Sample Data</button>
-            <button type="button" id="btnSettingsClearData" class="btn btn-danger btn-sm">Clear All Customers</button>
           </div>
         </div>
 
