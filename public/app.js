@@ -27,13 +27,16 @@
 
   const el = (id) => document.getElementById(id);
 
+  const DEFAULT_APK_API_BASE = 'https://shop-ledger-qnth.onrender.com';
+
   function isEmbeddedApk() {
     return window.location.hostname === 'appassets.androidplatform.net' || window.location.protocol === 'file:';
   }
 
   function getApiBase() {
     const saved = (localStorage.getItem('ledger_api_base') || '').trim().replace(/\/+$/, '');
-    return saved;
+    if (saved) return saved;
+    return isEmbeddedApk() ? DEFAULT_APK_API_BASE : '';
   }
 
   function setApiBase(url) {
