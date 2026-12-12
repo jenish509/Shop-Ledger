@@ -23,6 +23,7 @@
     isSyncing: false,
     offlineMode: false,
     unlocked: false,
+    pendingApkUrl: '',
   };
 
   const el = (id) => document.getElementById(id);
@@ -1106,7 +1107,32 @@
       ? 'PIN protection is currently ENABLED. Enter a new PIN to change it, or click Disable PIN.'
       : 'No PIN set. Set a 4–8 digit PIN before hosting online so only family/staff can access.';
     el('btnClearPin').classList.toggle('hidden', !state.settings.pinEnabled);
+    if (window.AndroidApp) {
+      el('apkUpdateSection').classList.remove('hidden');
+      const vName = typeof window.AndroidApp.getVersionName === 'function' ? window.AndroidApp.getVersionName() : '2.0.0';
+      const vCode = typeof window.AndroidApp.getVersionCode === 'function' ? window.AndroidApp.getVersionCode() : 1;
+      el('apkVersionText').textContent = `Installed APK: v${vName} (build ${vCode})`;
+    }
     openModal('settingsModal');
+  }
+
+  async function checkForApkUpdate(manual = false) {
+    if (!window.AndroidApp || !navigator.onLine) return;
+    try {
+      const info = await api('/api/app-version', { timeoutMs: 6000 });
+      const currentCode = Number(window.AndroidApp.getVersionCode ? window.AndroidApp.getVersionCode() : 0);
+      if (info && Number(info.versionCode) > currentCode && info.downloadUrl) {
+        state.pendingApkUrl = info.downloadUrl;
+        el('apkUpdateText').textContent = `📲 New app update v${info.versionName} available!`;
+        el('apkUpdateBanner').classList.remove('hidden');
+        if (manual) showToast(`Update v${info.versionName} ready — tap Update Now`);
+      } else {
+        el('apkUpdateBanner').classList.add('hidden');
+        if (manual) showToast('You already have the latest app version');
+      }
+    } catch {
+      if (manual) showToast('Could not check for updates right now');
+    }
   }
 
   function bindEvents() {
@@ -1586,7 +1612,18 @@
       }
     };
 
-    el('btnLoadDemo').addEventListener('click', handleLoadDemo);
+    if (el('btnLoadDemo')) el('btnLoadDemo').addEventListener('click', handleLoadDemo);
+
+    el('btnUpdateApk').addEventListener('click', () => {
+      if (window.AndroidApp && state.pendingApkUrl && typeof window.AndroidApp.downloadAndInstallApk === 'function') {
+        showToast('Downloading update...');
+        window.AndroidApp.downloadAndInstallApk(state.pendingApkUrl);
+      }
+    });
+
+    el('btnCheckApkUpdate').addEventListener('click', () => {
+      checkForApkUpdate(true);
+    });
 
     document.querySelectorAll('.modal-close').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.close));
@@ -1608,7 +1645,8 @@
 
     try {
       const auth = await api('/api/auth/status');
-      el('pinShopTitle').textContent = auth.shopName || 'My Shop Ledger';
+      el('pinShopTitle').textContent = auth.shopName || 'Kashish Night Wear';
+      checkForApkUpdate(false);
       if (!auth.pinEnabled) {
         await Offline.saveAuthCache({ pinEnabled: false, pinHash: null });
       }

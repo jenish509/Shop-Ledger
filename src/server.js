@@ -192,6 +192,29 @@ function createAppServer({
         });
       }
 
+      if (pathname === '/api/app-version' && method === 'GET') {
+        let meta = {
+          versionCode: 2,
+          versionName: '2.0.0',
+          apkName: 'Kashish-Night-Wear.apk',
+          downloadUrl: '',
+          releaseNotes: '',
+        };
+        try {
+          const raw = fs.readFileSync(path.join(__dirname, '..', 'app-version.json'), 'utf8');
+          meta = { ...meta, ...JSON.parse(raw) };
+        } catch {
+          // ignore if missing
+        }
+        return sendJson(res, 200, {
+          versionCode: Number(process.env.APK_VERSION_CODE || meta.versionCode || 1),
+          versionName: process.env.APK_VERSION_NAME || meta.versionName || '1.0.0',
+          apkName: meta.apkName || 'Kashish-Night-Wear.apk',
+          downloadUrl: process.env.APK_DOWNLOAD_URL || meta.downloadUrl || '',
+          releaseNotes: process.env.APK_RELEASE_NOTES || meta.releaseNotes || '',
+        });
+      }
+
       if (pathname === '/api/auth/status' && method === 'GET') {
         const settings = await ledger.getSettings();
         return sendJson(res, 200, {

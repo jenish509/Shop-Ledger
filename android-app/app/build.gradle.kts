@@ -1,8 +1,22 @@
+import groovy.json.JsonSlurper
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
+
+@Suppress("UNCHECKED_CAST")
+val appVersionMeta = JsonSlurper().parse(rootProject.file("../app-version.json")) as Map<String, Any>
+val appVersionCode = (appVersionMeta["versionCode"] as Number).toInt()
+val appVersionName = appVersionMeta["versionName"].toString()
+
+val releaseStoreFile = System.getenv("ANDROID_KEYSTORE_PATH")
+  ?.takeIf { it.isNotBlank() }
+  ?.let { file(it) }
+  ?: rootProject.file("keystore/kashish-release.jks")
+
+val hasReleaseKeystore = releaseStoreFile.exists()
 
 android {
   namespace = "com.kashish.shopledger"
@@ -11,13 +25,27 @@ android {
     applicationId = "com.kashish.shopledger"
     minSdk = 24
     targetSdk = 35
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
+  }
+
+  signingConfigs {
+    if (hasReleaseKeystore) {
+      create("release") {
+        storeFile = releaseStoreFile
+        storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "KashishLedger2026!"
+        keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "kashish"
+        keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "KashishLedger2026!"
+      }
+    }
   }
 
   buildTypes {
     release {
       isMinifyEnabled = false
+      if (hasReleaseKeystore) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
@@ -28,7 +56,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 

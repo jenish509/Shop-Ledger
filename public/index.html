@@ -76,6 +76,14 @@
       </div>
     </div>
 
+    <!-- Native APK Update Banner (shown only inside Android APK when newer release exists) -->
+    <div id="apkUpdateBanner" class="sync-banner pending-online hidden no-print" role="status" aria-live="polite">
+      <div class="sync-banner-inner">
+        <span id="apkUpdateText">📲 A new Android app update is available.</span>
+        <button type="button" id="btnUpdateApk" class="btn btn-sm btn-primary">Update Now</button>
+      </div>
+    </div>
+
     <!-- Summary Strip -->
     <section class="summary-strip no-print" aria-label="Shop summary">
       <div class="kpi-card kpi-due">
@@ -285,6 +293,14 @@
             </label>
           </div>
         </div>
+        <div id="apkUpdateSection" class="card-section hidden">
+          <h4>Android App Updates</h4>
+          <p class="muted" id="apkVersionText">Installed APK version: v2.0.0</p>
+          <div class="row-wrap">
+            <button type="button" id="btnCheckApkUpdate" class="btn btn-secondary btn-sm">Check for App Update</button>
+          </div>
+        </div>
+
         <div class="modal-footer">
           <button type="button" id="btnDeleteCustomer" class="btn btn-danger hidden">Delete Customer</button>
           <div class="spacer"></div>
@@ -320,6 +336,14 @@
           <span>Date &amp; Time</span>
           <input id="txDateInput" type="datetime-local" required />
         </label>
+        <div id="apkUpdateSection" class="card-section hidden">
+          <h4>Android App Updates</h4>
+          <p class="muted" id="apkVersionText">Installed APK version: v2.0.0</p>
+          <div class="row-wrap">
+            <button type="button" id="btnCheckApkUpdate" class="btn btn-secondary btn-sm">Check for App Update</button>
+          </div>
+        </div>
+
         <div class="modal-footer">
           <button type="button" id="btnDeleteTx" class="btn btn-danger hidden">Delete</button>
           <div class="spacer"></div>
@@ -403,6 +427,14 @@
           <div class="row-2">
             <input id="settingNewPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="New PIN (4-8 digits)" />
             <button type="button" id="btnClearPin" class="btn btn-secondary">Disable PIN</button>
+          </div>
+        </div>
+
+        <div id="apkUpdateSection" class="card-section hidden">
+          <h4>Android App Updates</h4>
+          <p class="muted" id="apkVersionText">Installed APK version: v2.0.0</p>
+          <div class="row-wrap">
+            <button type="button" id="btnCheckApkUpdate" class="btn btn-secondary btn-sm">Check for App Update</button>
           </div>
         </div>
 

@@ -328,6 +328,13 @@ test('Offline batch sync maps temp IDs, deduplicates retries, and serves offline
     assert.equal(cacheRes.status, 200);
     assert.equal(cacheRes.data.customerDetails[String(realNewId)].balancePaise, 75000);
     assert.equal(cacheRes.data.customerDetails[String(existingId)].balancePaise, -25000);
+
+    // App version endpoint returns release metadata
+    const verRes = await reqJson(baseUrl, '/api/app-version');
+    assert.equal(verRes.status, 200);
+    assert.equal(typeof verRes.data.versionCode, 'number');
+    assert.ok(verRes.data.versionCode >= 2);
+    assert.ok(verRes.data.downloadUrl.includes('Kashish-Night-Wear.apk'));
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

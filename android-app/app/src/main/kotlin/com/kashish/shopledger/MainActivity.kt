@@ -4,16 +4,22 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -27,12 +33,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import com.kashish.shopledger.ui.theme.ShopKhataLedgerTheme
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
+  companion object {
+    private const val LIVE_SERVER_URL = "https://shop-ledger-qnth.onrender.com/"
+    private const val LIVE_SERVER_HOST = "shop-ledger-qnth.onrender.com"
+    private const val BUNDLED_FALLBACK_URL = "https://appassets.androidplatform.net/assets/index.html"
+  }
+
   private var webViewRef: WebView? = null
   private var filePathCallback: ValueCallback<Array<Uri>>? = null
+  private var fellBackToBundled = false
+  private val updateInFlight = AtomicBoolean(false)
 
   private val fileChooserLauncher =
     registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -67,7 +87,112 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  @SuppressLint("SetJavaScriptEnabled")
+  inner class AndroidAppBridge {
+    @JavascriptInterface
+    fun getVersionCode(): Int = BuildConfig.VERSION_CODE
+
+    @JavascriptInterface
+    fun getVersionName(): String = BuildConfig.VERSION_NAME
+
+    @JavascriptInterface
+    fun downloadAndInstallApk(downloadUrl: String) {
+      if (downloadUrl.isBlank()) return
+      if (!updateInFlight.compareAndSet(false, true)) {
+        runOnUiThread {
+          Toast.makeText(this@MainActivity, "Update download already in progress...", Toast.LENGTH_SHORT).show()
+        }
+        return
+      }
+
+      runOnUiThread {
+        Toast.makeText(this@MainActivity, "Downloading Kashish Night Wear update...", Toast.LENGTH_LONG).show()
+      }
+
+      Thread {
+        try {
+          val outDir = File(filesDir, "apks").apply { mkdirs() }
+          val outFile = File(outDir, "kashish-update.apk")
+          downloadFollowingRedirects(downloadUrl, outFile)
+
+          runOnUiThread {
+            promptInstallApk(outFile)
+          }
+        } catch (e: Exception) {
+          runOnUiThread {
+            Toast.makeText(
+              this@MainActivity,
+              "Update download failed: ${e.message ?: "check internet"}",
+              Toast.LENGTH_LONG
+            ).show()
+          }
+        } finally {
+          updateInFlight.set(false)
+        }
+      }.start()
+    }
+  }
+
+  private fun downloadFollowingRedirects(startUrl: String, destFile: File) {
+    var currentUrl = startUrl
+    var redirects = 0
+    while (redirects < 6) {
+      val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        connectTimeout = 15000
+        readTimeout = 30000
+        setRequestProperty("User-Agent", "KashishNightWear-Android/${BuildConfig.VERSION_NAME}")
+      }
+      try {
+        val code = conn.responseCode
+        if (code in 300..399) {
+          val location = conn.getHeaderField("Location")
+            ?: throw IOException("Redirect without Location header")
+          currentUrl = URL(URL(currentUrl), location).toString()
+          redirects += 1
+          continue
+        }
+        if (code !in 200..299) {
+          throw IOException("HTTP $code while downloading update")
+        }
+        conn.inputStream.use { input ->
+          FileOutputStream(destFile).use { output ->
+            input.copyTo(output)
+          }
+        }
+        return
+      } finally {
+        conn.disconnect()
+      }
+    }
+    throw IOException("Too many redirects while downloading update")
+  }
+
+  private fun promptInstallApk(apkFile: File) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+      AlertDialog.Builder(this)
+        .setTitle("Allow App Updates")
+        .setMessage("Enable 'Allow from this source' once so Kashish Night Wear can install the update, then tap Update Now again.")
+        .setPositiveButton("Open Settings") { _, _ ->
+          val intent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName")
+          )
+          startActivity(intent)
+        }
+        .setNegativeButton(android.R.string.cancel, null)
+        .show()
+      return
+    }
+
+    val apkUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(apkUri, "application/vnd.android.package-archive")
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+    }
+    startActivity(installIntent)
+  }
+
+  @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
   @Composable
   private fun LedgerWebScreen() {
     Box(
@@ -85,12 +210,19 @@ class MainActivity : ComponentActivity() {
               ViewGroup.LayoutParams.MATCH_PARENT,
               ViewGroup.LayoutParams.MATCH_PARENT
             )
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            @Suppress("DEPRECATION")
             settings.databaseEnabled = true
             settings.allowFileAccess = false
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             settings.useWideViewPort = true
+
+            addJavascriptInterface(AndroidAppBridge(), "AndroidApp")
 
             webViewClient = object : WebViewClient() {
               override fun shouldInterceptRequest(
@@ -106,6 +238,20 @@ class MainActivity : ComponentActivity() {
                 return super.shouldInterceptRequest(view, request)
               }
 
+              override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+              ) {
+                super.onReceivedError(view, request, error)
+                if (request.isForMainFrame && !fellBackToBundled && request.url.host == LIVE_SERVER_HOST) {
+                  fellBackToBundled = true
+                  view.post {
+                    view.loadUrl(BUNDLED_FALLBACK_URL)
+                  }
+                }
+              }
+
               override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest
@@ -114,7 +260,15 @@ class MainActivity : ComponentActivity() {
                 val scheme = uri.scheme?.lowercase() ?: ""
                 val host = uri.host?.lowercase() ?: ""
 
-                if (host == "appassets.androidplatform.net") {
+                if (uri.path?.contains("/api/export/csv") == true) {
+                  try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                  } catch (_: Exception) {
+                  }
+                  return true
+                }
+
+                if (host == LIVE_SERVER_HOST || host == "appassets.androidplatform.net") {
                   return false
                 }
 
@@ -125,15 +279,6 @@ class MainActivity : ComponentActivity() {
                   host == "wa.me" ||
                   host == "api.whatsapp.com"
                 ) {
-                  try {
-                    startActivity(Intent(Intent.ACTION_VIEW, uri))
-                  } catch (_: Exception) {
-                  }
-                  return true
-                }
-
-                // Allow CSV export / external links to open cleanly in Android browser/downloader
-                if (uri.path?.contains("/api/export/csv") == true) {
                   try {
                     startActivity(Intent(Intent.ACTION_VIEW, uri))
                   } catch (_: Exception) {
@@ -195,7 +340,7 @@ class MainActivity : ComponentActivity() {
               }
             }
 
-            loadUrl("https://appassets.androidplatform.net/assets/index.html")
+            loadUrl(LIVE_SERVER_URL)
           }
         }
       )
