@@ -1,0 +1,18 @@
+{
+  "name": "shop-ledger",
+  "version": "1.0.0",
+  "description": "Real-time automatic Shop Khata & Credit Ledger with live sync, CSV import, and POS webhook support",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/ledger.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
