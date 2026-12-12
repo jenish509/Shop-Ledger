@@ -139,9 +139,10 @@ function createAppServer({
       }
       const ext = path.extname(resolved).toLowerCase();
       const isSw = cleanPath === '/sw.js';
+      const noCacheExt = ext === '.html' || ext === '.js' || ext === '.css' || isSw;
       const headers = {
         'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' || isSw ? 'no-cache' : 'public, max-age=300',
+        'Cache-Control': noCacheExt ? 'no-cache' : 'public, max-age=300',
       };
       if (isSw) {
         headers['Service-Worker-Allowed'] = '/';
