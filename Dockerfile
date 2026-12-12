@@ -1,7 +1,7 @@
 FROM node:24-alpine
 
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json app-version.json ./
 RUN npm ci --omit=dev
 COPY src ./src
 COPY public ./public
