@@ -846,12 +846,16 @@ textarea:focus {
 /* Modals & Forms */
 .modal {
   position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.52);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(15, 23, 42, 0.56);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
+  overflow-y: auto;
   z-index: 60;
 }
 
@@ -860,9 +864,12 @@ textarea:focus {
   border-radius: 16px;
   width: 100%;
   max-width: 480px;
-  max-height: 92vh;
+  height: auto;
+  max-height: 90%;
   overflow-y: auto;
+  margin: auto;
   padding: 18px;
+  flex-shrink: 0;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
 }
 
@@ -1076,8 +1083,37 @@ textarea:focus {
 
 /* Mobile Responsive */
 @media (max-width: 900px) {
+  .topbar-inner {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .topbar-actions .btn {
+    padding: 7px 10px;
+    font-size: 0.82rem;
+  }
+
   .summary-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .modal {
+    padding: 12px;
+    align-items: flex-start;
+  }
+
+  .modal-card {
+    max-height: none;
+    padding: 16px;
+  }
+
+  .row-2 {
+    grid-template-columns: 1fr;
   }
 
   .workspace-grid,
