@@ -1,11 +1,14 @@
 package com.kashish.shopledger
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -33,8 +36,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.kashish.shopledger.ui.theme.ShopKhataLedgerTheme
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -59,6 +65,16 @@ class MainActivity : ComponentActivity() {
       val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
       filePathCallback?.onReceiveValue(uris)
       filePathCallback = null
+    }
+
+  private val contactsPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      runOnUiThread {
+        webViewRef?.evaluateJavascript(
+          "window.__onAndroidContactsPermission && window.__onAndroidContactsPermission(${if (granted) "true" else "false"});",
+          null
+        )
+      }
     }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +111,162 @@ class MainActivity : ComponentActivity() {
     fun getVersionName(): String = BuildConfig.VERSION_NAME
 
     @JavascriptInterface
+    fun hasContactsPermission(): Boolean {
+      return ContextCompat.checkSelfPermission(
+        this@MainActivity,
+        Manifest.permission.READ_CONTACTS
+      ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    @JavascriptInterface
+    fun requestContactsPermission() {
+      runOnUiThread {
+        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+      }
+    }
+
+    @JavascriptInterface
+    fun searchPhoneContacts(rawQuery: String): String {
+      val result = JSONObject()
+      if (!hasContactsPermission()) {
+        result.put("permissionGranted", false)
+        result.put("contacts", JSONArray())
+        return result.toString()
+      }
+      result.put("permissionGranted", true)
+      val q = rawQuery.trim()
+      val arr = JSONArray()
+      if (q.isEmpty()) {
+        result.put("contacts", arr)
+        return result.toString()
+      }
+
+      data class ContactEntry(val id: String, val name: String, val phone: String, var address: String = "")
+      val contactsById = LinkedHashMap<String, ContactEntry>()
+
+      try {
+        val projection = arrayOf(
+          ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+          ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+          ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} LIKE ?"
+        val selectionArgs = arrayOf("%$q%")
+        val sortOrder = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} ASC"
+        contentResolver.query(
+          ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+          projection,
+          selection,
+          selectionArgs,
+          sortOrder
+        )?.use { cursor ->
+          val idxId = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+          val idxName = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
+          val idxNum = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+          while (cursor.moveToNext() && contactsById.size < 15) {
+            val cid = cursor.getString(idxId)?.trim() ?: continue
+            val cname = cursor.getString(idxName)?.trim() ?: ""
+            val cnum = cursor.getString(idxNum)?.trim() ?: ""
+            if (cname.isNotEmpty() && !contactsById.containsKey(cid)) {
+              contactsById[cid] = ContactEntry(cid, cname, cnum)
+            }
+          }
+        }
+
+        // Also match contacts without a phone number if saved by name + address/company
+        if (contactsById.size < 15) {
+          val cProj = arrayOf(
+            ContactsContract.Contacts._ID,
+            ContactsContract.Contacts.DISPLAY_NAME_PRIMARY
+          )
+          contentResolver.query(
+            ContactsContract.Contacts.CONTENT_URI,
+            cProj,
+            "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} LIKE ?",
+            arrayOf("%$q%"),
+            "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} ASC"
+          )?.use { cursor ->
+            val idxId = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
+            val idxName = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+            while (cursor.moveToNext() && contactsById.size < 15) {
+              val cid = cursor.getString(idxId)?.trim() ?: continue
+              val cname = cursor.getString(idxName)?.trim() ?: ""
+              if (cname.isNotEmpty() && !contactsById.containsKey(cid)) {
+                contactsById[cid] = ContactEntry(cid, cname, "")
+              }
+            }
+          }
+        }
+
+        if (contactsById.isNotEmpty()) {
+          val ids = contactsById.keys.toList()
+          val placeholders = ids.joinToString(",") { "?" }
+          val dataProj = arrayOf(
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.Data.MIMETYPE,
+            ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS,
+            ContactsContract.CommonDataKinds.Organization.COMPANY
+          )
+          val dataSel = "${ContactsContract.Data.CONTACT_ID} IN ($placeholders) AND (${ContactsContract.Data.MIMETYPE} = ? OR ${ContactsContract.Data.MIMETYPE} = ?)"
+          val dataArgs = (ids + listOf(
+            ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE
+          )).toTypedArray()
+
+          val companyFallback = HashMap<String, String>()
+          contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            dataProj,
+            dataSel,
+            dataArgs,
+            null
+          )?.use { dCursor ->
+            val idxCid = dCursor.getColumnIndexOrThrow(ContactsContract.Data.CONTACT_ID)
+            val idxMime = dCursor.getColumnIndexOrThrow(ContactsContract.Data.MIMETYPE)
+            val idxAddr = dCursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.StructuredPostal.FORMATTED_ADDRESS)
+            val idxComp = dCursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Organization.COMPANY)
+            while (dCursor.moveToNext()) {
+              val cid = dCursor.getString(idxCid)?.trim() ?: continue
+              val mime = dCursor.getString(idxMime) ?: ""
+              val entry = contactsById[cid] ?: continue
+              if (mime == ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE) {
+                val addr = dCursor.getString(idxAddr)?.trim()?.replace(Regex("\\s+"), " ") ?: ""
+                if (addr.isNotEmpty() && entry.address.isEmpty()) {
+                  entry.address = addr
+                }
+              } else if (mime == ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE) {
+                val comp = dCursor.getString(idxComp)?.trim() ?: ""
+                if (comp.isNotEmpty() && !companyFallback.containsKey(cid)) {
+                  companyFallback[cid] = comp
+                }
+              }
+            }
+          }
+          for ((cid, entry) in contactsById) {
+            if (entry.address.isEmpty()) {
+              entry.address = companyFallback[cid] ?: ""
+            }
+          }
+        }
+      } catch (_: Exception) {
+        // Gracefully return whatever contacts were collected without crashing
+      }
+
+      for (entry in contactsById.values) {
+        arr.put(
+          JSONObject().apply {
+            put("id", entry.id)
+            put("name", entry.name)
+            put("phone", entry.phone)
+            put("address", entry.address)
+          }
+        )
+      }
+      result.put("contacts", arr)
+      return result.toString()
+    }
+
+    @JavascriptInterface
     fun downloadAndInstallApk(downloadUrl: String) {
       if (downloadUrl.isBlank()) return
       if (!updateInFlight.compareAndSet(false, true)) {
@@ -105,7 +277,7 @@ class MainActivity : ComponentActivity() {
       }
 
       runOnUiThread {
-        Toast.makeText(this@MainActivity, "Downloading Kashish Night Wear update...", Toast.LENGTH_LONG).show()
+        Toast.makeText(this@MainActivity, "Downloading JK update...", Toast.LENGTH_LONG).show()
       }
 
       Thread {
@@ -140,7 +312,7 @@ class MainActivity : ComponentActivity() {
         instanceFollowRedirects = false
         connectTimeout = 15000
         readTimeout = 30000
-        setRequestProperty("User-Agent", "KashishNightWear-Android/${BuildConfig.VERSION_NAME}")
+        setRequestProperty("User-Agent", "JK-Android/${BuildConfig.VERSION_NAME}")
       }
       try {
         val code = conn.responseCode
@@ -171,7 +343,7 @@ class MainActivity : ComponentActivity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
       AlertDialog.Builder(this)
         .setTitle("Allow App Updates")
-        .setMessage("Enable 'Allow from this source' once so Kashish Night Wear can install the update, then tap Update Now again.")
+        .setMessage("Enable 'Allow from this source' once so JK can install the update, then tap Update Now again.")
         .setPositiveButton("Open Settings") { _, _ ->
           val intent = Intent(
             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,

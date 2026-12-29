@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 
-const FIXED_SHOP_NAME = 'Kashish Night Wear';
+const FIXED_SHOP_NAME = 'JK';
 const FIXED_CURRENCY = '₹';
 
 function hashPin(pin) {

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0f766e" />
-  <title>Kashish Night Wear — Auto-Sync</title>
+  <title>JK — Auto-Sync</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./styles.css" />
@@ -14,7 +14,7 @@
   <div id="pinLockScreen" class="pin-overlay hidden" aria-live="polite">
     <div class="pin-card">
       <div class="pin-badge">🔒 Protected Ledger</div>
-      <h1 id="pinShopTitle">Kashish Night Wear</h1>
+      <h1 id="pinShopTitle">JK</h1>
       <p class="muted">Enter your shop PIN to view and update entries.</p>
       <form id="pinUnlockForm" class="stack-sm">
         <input
@@ -41,7 +41,7 @@
           <img src="./icon.svg" alt="" class="brand-logo" />
           <div>
             <div class="brand-title-row">
-              <h1 id="shopNameHeading">Kashish Night Wear</h1>
+              <h1 id="shopNameHeading">JK</h1>
               <span id="liveBadge" class="live-badge connecting" title="Real-time sync status">
                 <span class="live-dot"></span>
                 <span id="liveText">Connecting</span>
@@ -268,6 +268,7 @@
           <span>Customer Name *</span>
           <input id="customerNameInput" type="text" placeholder="e.g. Ramesh Sharma" required />
         </label>
+        <div id="customerModalPhoneSuggestions" class="phone-suggestions hidden" aria-live="polite"></div>
         <label class="field">
           <span>Phone / WhatsApp Number</span>
           <input id="customerPhoneInput" type="tel" placeholder="e.g. 9876543210" />

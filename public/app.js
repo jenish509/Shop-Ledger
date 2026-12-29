@@ -4,7 +4,7 @@
   const Offline = window.OfflineStore;
 
   const state = {
-    settings: { shopName: 'Kashish Night Wear', currency: '₹', ownerName: '', pinEnabled: false, webhookToken: '' },
+    settings: { shopName: 'JK', currency: '₹', ownerName: '', pinEnabled: false, webhookToken: '' },
     baseSnapshot: null,
     summary: null,
     customers: [],
@@ -723,7 +723,7 @@
   function renderHeaderAndKpis() {
     const s = state.settings;
     const sum = state.summary;
-    const shopName = 'Kashish Night Wear';
+    const shopName = 'JK';
     state.settings.shopName = shopName;
     state.settings.currency = '₹';
     el('shopNameHeading').textContent = shopName;
@@ -743,6 +743,202 @@
     el('kpiAdvanceTotal').textContent = `Advance held: ${formatMoney(sum.totalAdvancePaise)}`;
   }
 
+  function normalizePhoneDigits(phone) {
+    const digits = String(phone || '').replace(/\D/g, '');
+    return digits.length > 10 ? digits.slice(-10) : digits;
+  }
+
+  function isContactAlreadyInApp(contact) {
+    const existing = (state.baseSnapshot && Array.isArray(state.baseSnapshot.customers))
+      ? state.baseSnapshot.customers
+      : state.customers;
+    const targetName = String((contact && contact.name) || '').trim().toLowerCase();
+    const targetPhone = normalizePhoneDigits(contact && contact.phone);
+    return (existing || []).some((c) => {
+      const cName = String((c && c.name) || '').trim().toLowerCase();
+      const cPhone = normalizePhoneDigits(c && c.phone);
+      if (targetPhone && cPhone && targetPhone === cPhone) return true;
+      return Boolean(targetName && cName && targetName === cName);
+    });
+  }
+
+  function queryPhoneContactsDirectory(rawQuery) {
+    const query = String(rawQuery || '').trim();
+    if (
+      !window.AndroidApp ||
+      typeof window.AndroidApp.searchPhoneContacts !== 'function' ||
+      query.length < 2
+    ) {
+      return { supported: false, permissionGranted: false, contacts: [] };
+    }
+    try {
+      const parsed = JSON.parse(window.AndroidApp.searchPhoneContacts(query) || '{}');
+      const rawContacts = Array.isArray(parsed.contacts) ? parsed.contacts : [];
+      const unsaved = rawContacts.filter((c) => c && c.name && !isContactAlreadyInApp(c));
+      return {
+        supported: true,
+        permissionGranted: Boolean(parsed.permissionGranted),
+        contacts: unsaved,
+      };
+    } catch {
+      return { supported: false, permissionGranted: false, contacts: [] };
+    }
+  }
+
+  function formatPhoneContactMeta(contact) {
+    const parts = [];
+    if (contact.phone) parts.push(`📞 ${contact.phone}`);
+    if (contact.address) parts.push(`📍 ${contact.address}`);
+    if (!parts.length) parts.push('Saved by name only in phone directory');
+    return parts.join(' · ');
+  }
+
+  async function saveCustomerRecord(payload, editId = '', { closeFormModal = false, clearSearch = false, successMsg = '' } = {}) {
+    const useOffline = !navigator.onLine || state.offlineMode || String(editId).startsWith('tmp-');
+    if (useOffline) {
+      if (closeFormModal) closeModal('customerModal');
+      if (clearSearch) {
+        state.search = '';
+        if (el('customerSearch')) el('customerSearch').value = '';
+      }
+      if (editId) {
+        await enqueueOfflineAction('update_customer', { customerId: editId, ...payload }, `Update ${payload.name}`);
+      } else {
+        const tempId = `tmp-${Date.now()}`;
+        state.selectedCustomerId = tempId;
+        await enqueueOfflineAction('create_customer', { tempId, ...payload }, `Add ${payload.name}`);
+      }
+      return true;
+    }
+
+    try {
+      if (editId) {
+        await api(`/api/customers/${editId}`, { method: 'PATCH', body: payload });
+        showToast(successMsg || 'Customer updated');
+      } else {
+        const created = await api('/api/customers', { method: 'POST', body: payload });
+        state.selectedCustomerId = created.customer.id;
+        showToast(successMsg || 'Customer added');
+      }
+      if (closeFormModal) closeModal('customerModal');
+      if (clearSearch) {
+        state.search = '';
+        if (el('customerSearch')) el('customerSearch').value = '';
+      }
+      await refreshAll();
+      return true;
+    } catch (err) {
+      if (isNetworkFailure(err)) {
+        state.offlineMode = true;
+        if (closeFormModal) closeModal('customerModal');
+        if (clearSearch) {
+          state.search = '';
+          if (el('customerSearch')) el('customerSearch').value = '';
+        }
+        if (editId) {
+          await enqueueOfflineAction('update_customer', { customerId: editId, ...payload }, `Update ${payload.name}`);
+        } else {
+          const tempId = `tmp-${Date.now()}`;
+          state.selectedCustomerId = tempId;
+          await enqueueOfflineAction('create_customer', { tempId, ...payload }, `Add ${payload.name}`);
+        }
+        return true;
+      }
+      showToast(err.message);
+      return false;
+    }
+  }
+
+  function renderPhoneDirectoryInSearch(container, hadLedgerMatches) {
+    const dir = queryPhoneContactsDirectory(state.search);
+    if (!dir.supported) return;
+    if (dir.permissionGranted && !dir.contacts.length) return;
+
+    if (!hadLedgerMatches && container.firstElementChild) {
+      container.innerHTML = '';
+    }
+
+    const section = document.createElement('div');
+    section.className = 'phone-dir-section';
+
+    const hdr = document.createElement('div');
+    hdr.className = 'phone-dir-header';
+    hdr.textContent = '📱 From Your Phone Directory';
+    section.appendChild(hdr);
+
+    if (!dir.permissionGranted) {
+      const permCard = document.createElement('div');
+      permCard.className = 'phone-perm-card';
+      const msg = document.createElement('div');
+      msg.className = 'phone-dir-meta';
+      msg.textContent = `Not found in JK. Allow contacts permission to check "${state.search.trim()}" in your phone directory?`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary btn-sm';
+      btn.textContent = '📱 Search Phone Contacts';
+      btn.addEventListener('click', () => {
+        if (window.AndroidApp && typeof window.AndroidApp.requestContactsPermission === 'function') {
+          window.AndroidApp.requestContactsPermission();
+        }
+      });
+      permCard.appendChild(msg);
+      permCard.appendChild(btn);
+      section.appendChild(permCard);
+      container.appendChild(section);
+      return;
+    }
+
+    for (const c of dir.contacts) {
+      const card = document.createElement('div');
+      card.className = 'phone-dir-card';
+
+      const top = document.createElement('div');
+      top.className = 'phone-dir-top';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'phone-dir-name';
+      nameEl.textContent = c.name;
+      const badge = document.createElement('span');
+      badge.className = 'phone-dir-badge';
+      badge.textContent = 'In Phone Directory';
+      top.appendChild(nameEl);
+      top.appendChild(badge);
+
+      const meta = document.createElement('div');
+      meta.className = 'phone-dir-meta';
+      meta.textContent = formatPhoneContactMeta(c);
+
+      const actions = document.createElement('div');
+      actions.className = 'phone-dir-actions';
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn btn-primary btn-sm';
+      saveBtn.textContent = '+ Save to JK';
+      saveBtn.addEventListener('click', () => {
+        saveCustomerRecord(
+          { name: c.name, phone: c.phone || '', address: c.address || '' },
+          '',
+          { clearSearch: true, successMsg: `Saved ${c.name} from phone directory` }
+        );
+      });
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-secondary btn-sm';
+      editBtn.textContent = 'Review';
+      editBtn.addEventListener('click', () => openCustomerModal(null, c));
+
+      actions.appendChild(saveBtn);
+      actions.appendChild(editBtn);
+      card.appendChild(top);
+      card.appendChild(meta);
+      card.appendChild(actions);
+      section.appendChild(card);
+    }
+
+    container.appendChild(section);
+  }
+
   function renderCustomersList() {
     const container = el('customersList');
     container.innerHTML = '';
@@ -752,6 +948,7 @@
       empty.className = 'empty-state';
       empty.innerHTML = '<p class="muted">No matching customers found.</p>';
       container.appendChild(empty);
+      renderPhoneDirectoryInSearch(container, false);
       return;
     }
 
@@ -793,6 +990,8 @@
       btn.addEventListener('click', () => selectCustomer(c.id));
       container.appendChild(btn);
     }
+
+    renderPhoneDirectoryInSearch(container, true);
   }
 
   async function selectCustomer(id) {
@@ -1050,16 +1249,120 @@
     el(id).classList.add('hidden');
   }
 
-  function openCustomerModal(customer = null) {
+  function renderModalPhoneSuggestions() {
+    const box = el('customerModalPhoneSuggestions');
+    if (!box) return;
+    const isEdit = Boolean(el('customerEditId').value);
+    const query = el('customerNameInput').value;
+    if (isEdit) {
+      box.innerHTML = '';
+      box.classList.add('hidden');
+      return;
+    }
+
+    const dir = queryPhoneContactsDirectory(query);
+    if (!dir.supported) {
+      box.innerHTML = '';
+      box.classList.add('hidden');
+      return;
+    }
+
+    if (!dir.permissionGranted) {
+      box.innerHTML = '';
+      const row = document.createElement('div');
+      row.className = 'phone-suggestion-row';
+      const info = document.createElement('div');
+      info.className = 'phone-suggestion-info';
+      info.innerHTML = '<strong>Search Phone Directory</strong><span>Allow contacts to auto-fill saved phone details</span>';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary btn-sm';
+      btn.textContent = 'Allow';
+      btn.addEventListener('click', () => {
+        if (window.AndroidApp && typeof window.AndroidApp.requestContactsPermission === 'function') {
+          window.AndroidApp.requestContactsPermission();
+        }
+      });
+      row.appendChild(info);
+      row.appendChild(btn);
+      box.appendChild(row);
+      box.classList.remove('hidden');
+      return;
+    }
+
+    if (!dir.contacts.length) {
+      box.innerHTML = '';
+      box.classList.add('hidden');
+      return;
+    }
+
+    box.innerHTML = '';
+    const hdr = document.createElement('div');
+    hdr.className = 'phone-dir-header';
+    hdr.textContent = '📱 Suggestions from Phone Directory';
+    box.appendChild(hdr);
+
+    for (const c of dir.contacts) {
+      const row = document.createElement('div');
+      row.className = 'phone-suggestion-row';
+
+      const info = document.createElement('div');
+      info.className = 'phone-suggestion-info';
+      const strong = document.createElement('strong');
+      strong.textContent = c.name;
+      const span = document.createElement('span');
+      span.textContent = formatPhoneContactMeta(c);
+      info.appendChild(strong);
+      info.appendChild(span);
+
+      const actions = document.createElement('div');
+      actions.className = 'phone-dir-actions';
+
+      const fillBtn = document.createElement('button');
+      fillBtn.type = 'button';
+      fillBtn.className = 'btn btn-secondary btn-sm';
+      fillBtn.textContent = 'Fill';
+      fillBtn.addEventListener('click', () => {
+        el('customerNameInput').value = c.name || '';
+        el('customerPhoneInput').value = c.phone || '';
+        el('customerAddressInput').value = c.address || '';
+        box.classList.add('hidden');
+        showToast('Filled details from phone directory');
+      });
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn btn-primary btn-sm';
+      saveBtn.textContent = 'Save';
+      saveBtn.addEventListener('click', () => {
+        saveCustomerRecord(
+          { name: c.name, phone: c.phone || '', address: c.address || '' },
+          '',
+          { closeFormModal: true, successMsg: `Saved ${c.name} from phone directory` }
+        );
+      });
+
+      actions.appendChild(fillBtn);
+      actions.appendChild(saveBtn);
+      row.appendChild(info);
+      row.appendChild(actions);
+      box.appendChild(row);
+    }
+
+    box.classList.remove('hidden');
+  }
+
+  function openCustomerModal(customer = null, prefillContact = null) {
     el('customerEditId').value = customer ? String(customer.id) : '';
     el('customerModalTitle').textContent = customer ? 'Edit Customer' : 'Add New Customer';
-    el('customerNameInput').value = customer ? customer.name : '';
-    el('customerPhoneInput').value = customer ? customer.phone : '';
-    el('customerAddressInput').value = customer ? customer.address : '';
+    el('customerNameInput').value = customer ? customer.name : (prefillContact ? prefillContact.name || '' : '');
+    el('customerPhoneInput').value = customer ? customer.phone : (prefillContact ? prefillContact.phone || '' : '');
+    el('customerAddressInput').value = customer ? customer.address : (prefillContact ? prefillContact.address || '' : '');
     el('customerOpeningType').value = '';
     el('customerOpeningAmount').value = '';
     el('openingBalanceGroup').classList.toggle('hidden', Boolean(customer));
     el('btnDeleteCustomer').classList.toggle('hidden', !customer);
+    renderModalPhoneSuggestions();
     openModal('customerModal');
     setTimeout(() => el('customerNameInput').focus(), 40);
   }
@@ -1262,6 +1565,20 @@
       if (state.selectedCustomer) openCustomerModal(state.selectedCustomer);
     });
 
+    el('customerNameInput').addEventListener('input', () => {
+      renderModalPhoneSuggestions();
+    });
+
+    window.__onAndroidContactsPermission = (granted) => {
+      if (granted) {
+        showToast('Phone directory access enabled');
+      } else {
+        showToast('Contacts permission declined');
+      }
+      renderCustomersList();
+      renderModalPhoneSuggestions();
+    };
+
     el('customerForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const editId = el('customerEditId').value;
@@ -1281,45 +1598,7 @@
         }
       }
 
-      const useOffline = !navigator.onLine || state.offlineMode || String(editId).startsWith('tmp-');
-      if (useOffline) {
-        closeModal('customerModal');
-        if (editId) {
-          await enqueueOfflineAction('update_customer', { customerId: editId, ...payload }, `Update ${payload.name}`);
-        } else {
-          const tempId = `tmp-${Date.now()}`;
-          state.selectedCustomerId = tempId;
-          await enqueueOfflineAction('create_customer', { tempId, ...payload }, `Add ${payload.name}`);
-        }
-        return;
-      }
-
-      try {
-        if (editId) {
-          await api(`/api/customers/${editId}`, { method: 'PATCH', body: payload });
-          showToast('Customer updated');
-        } else {
-          const created = await api('/api/customers', { method: 'POST', body: payload });
-          state.selectedCustomerId = created.customer.id;
-          showToast('Customer added');
-        }
-        closeModal('customerModal');
-        await refreshAll();
-      } catch (err) {
-        if (isNetworkFailure(err)) {
-          state.offlineMode = true;
-          closeModal('customerModal');
-          if (editId) {
-            await enqueueOfflineAction('update_customer', { customerId: editId, ...payload }, `Update ${payload.name}`);
-          } else {
-            const tempId = `tmp-${Date.now()}`;
-            state.selectedCustomerId = tempId;
-            await enqueueOfflineAction('create_customer', { tempId, ...payload }, `Add ${payload.name}`);
-          }
-        } else {
-          showToast(err.message);
-        }
-      }
+      await saveCustomerRecord(payload, editId, { closeFormModal: true });
     });
 
     el('btnDeleteCustomer').addEventListener('click', async () => {
@@ -1645,7 +1924,7 @@
 
     try {
       const auth = await api('/api/auth/status');
-      el('pinShopTitle').textContent = auth.shopName || 'Kashish Night Wear';
+      el('pinShopTitle').textContent = auth.shopName || 'JK';
       checkForApkUpdate(false);
       if (!auth.pinEnabled) {
         await Offline.saveAuthCache({ pinEnabled: false, pinHash: null });

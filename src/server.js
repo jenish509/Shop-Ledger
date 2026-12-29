@@ -215,6 +215,24 @@ function createAppServer({
         });
       }
 
+      if ((pathname === '/download/app.apk' || pathname === '/download/Kashish-Night-Wear.apk') && method === 'GET') {
+        const apkPath = path.join(__dirname, '..', 'Kashish-Night-Wear.apk');
+        try {
+          const st = fs.statSync(apkPath);
+          if (!st.isFile()) return sendJson(res, 404, { error: 'APK not found' });
+          res.writeHead(200, {
+            'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Length': st.size,
+            'Content-Disposition': 'attachment; filename="Kashish-Night-Wear.apk"',
+            'Cache-Control': 'no-store',
+          });
+          fs.createReadStream(apkPath).pipe(res);
+          return;
+        } catch {
+          return sendJson(res, 404, { error: 'APK not found' });
+        }
+      }
+
       if (pathname === '/api/auth/status' && method === 'GET') {
         const settings = await ledger.getSettings();
         return sendJson(res, 200, {
