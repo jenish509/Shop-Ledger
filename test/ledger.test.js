@@ -339,3 +339,120 @@ test('Offline batch sync maps temp IDs, deduplicates retries, and serves offline
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Connects with JK Quotation app per-day list, imports selected as Credit or Debit, and auto-saves missing customers', async () => {
+  const mockQuotationApp = http.createServer((req, res) => {
+    if (req.url === '/api/sync') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          quotations: [
+            {
+              quoteNo: '11',
+              quoteDate: '29-12-2026',
+              customerDetails: 'New Shop Buyer\nRing Road Market',
+              customerPhone: '9825011223',
+              items: [{ name: 'Gown', qty: 10, price: 300 }],
+              grandTotalPaise: 300000,
+              totalQty: 10,
+            },
+            {
+              quoteNo: '12',
+              quoteDate: '2026-12-29',
+              customerDetails: 'Patel Garments',
+              customerPhone: '',
+              items: [{ name: 'Kurti', qty: 5, price: 200 }],
+              grandTotalPaise: 100000,
+              totalQty: 5,
+            },
+            {
+              quoteNo: '10',
+              quoteDate: '2026-12-28',
+              customerDetails: 'Old Buyer',
+              customerPhone: '9898012345',
+              items: [{ name: 'Shorts', qty: 4, price: 150 }],
+              grandTotalPaise: 60000,
+              totalQty: 4,
+            },
+          ],
+          customers: [
+            {
+              id: 'c1',
+              name: 'Patel Garments',
+              phone: '9977665544',
+              address: 'Station Road, Surat',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => mockQuotationApp.listen(0, '127.0.0.1', resolve));
+  const qAddr = mockQuotationApp.address();
+  const mockUrl = `http://127.0.0.1:${qAddr.port}`;
+
+  const { server, baseUrl } = await startTestServer();
+  try {
+    // 1. Fetch daily quotations enriched with saved customer details from JK Quotation app
+    const fetchRes = await reqJson(baseUrl, `/api/jk-quotations?url=${encodeURIComponent(mockUrl)}`);
+    assert.equal(fetchRes.status, 200);
+    assert.equal(fetchRes.data.quotations.length, 3);
+    assert.equal(fetchRes.data.quotations[0].quoteNo, '12');
+    assert.equal(fetchRes.data.quotations[0].quoteDate, '2026-12-29');
+    assert.equal(fetchRes.data.quotations[0].customerPhone, '9977665544');
+    assert.equal(fetchRes.data.quotations[0].customerAddress, 'Station Road, Surat');
+    assert.equal(fetchRes.data.quotations[1].quoteNo, '11');
+    assert.equal(fetchRes.data.quotations[1].quoteDate, '2026-12-29');
+    assert.equal(fetchRes.data.quotations[2].quoteNo, '10');
+    assert.equal(fetchRes.data.quotations[2].quoteDate, '2026-12-28');
+
+    // 2. Import selected quotation #12 as Credit and verify auto-saved customer details
+    const impCredit = await reqJson(baseUrl, '/api/jk-quotations/import', {
+      method: 'POST',
+      body: {
+        type: 'credit',
+        quotations: [fetchRes.data.quotations[0]],
+      },
+    });
+    assert.equal(impCredit.status, 200);
+    assert.equal(impCredit.data.imported, 1);
+    assert.equal(impCredit.data.createdCustomers, 1);
+
+    // 3. Import #12 (duplicate) + #11 (new) + #10 (new) as Debit -> #12 skipped, #11 & #10 saved as Debit
+    const impDebit = await reqJson(baseUrl, '/api/jk-quotations/import', {
+      method: 'POST',
+      body: {
+        type: 'debit',
+        quotations: fetchRes.data.quotations,
+      },
+    });
+    assert.equal(impDebit.status, 200);
+    assert.equal(impDebit.data.imported, 2);
+    assert.equal(impDebit.data.skippedDuplicates, 1);
+    assert.equal(impDebit.data.createdCustomers, 2);
+
+    // 4. Verify Patel Garments got Credit (+1000) and New Shop Buyer got Debit (-3000) + exact details
+    const stateRes = await reqJson(baseUrl, '/api/state');
+    const patel = stateRes.data.customers.find((c) => c.name === 'Patel Garments');
+    const newBuyer = stateRes.data.customers.find((c) => c.name === 'New Shop Buyer');
+    assert.ok(patel);
+    assert.equal(patel.phone, '9977665544');
+    assert.equal(patel.address, 'Station Road, Surat');
+    assert.equal(patel.balancePaise, 100000);
+    assert.ok(newBuyer);
+    assert.equal(newBuyer.phone, '9825011223');
+    assert.equal(newBuyer.address, 'Ring Road Market');
+    assert.equal(newBuyer.balancePaise, -300000);
+
+    // 5. Re-fetching quotation list marks all 3 as already imported and saved in ledger
+    const refetchRes = await reqJson(baseUrl, `/api/jk-quotations?url=${encodeURIComponent(mockUrl)}`);
+    assert.ok(refetchRes.data.quotations.every((q) => q.imported && q.customerSavedInLedger));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => mockQuotationApp.close(resolve));
+  }
+});

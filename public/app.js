@@ -24,7 +24,23 @@
     offlineMode: false,
     unlocked: false,
     pendingApkUrl: '',
+    jkQuotations: [],
+    jkQuotationSelected: new Set(),
+    jkQuotationDateFilter: '',
+    jkQuotationsLoadedOnce: false,
   };
+
+  const DEFAULT_JK_QUOTATION_URL = 'https://jk-traders-quotation-1.onrender.com';
+
+  function getJkQuotationSourceUrl() {
+    return (localStorage.getItem('jk_quotation_source_url') || DEFAULT_JK_QUOTATION_URL).trim().replace(/\/+$/, '');
+  }
+
+  function setJkQuotationSourceUrl(url) {
+    const clean = String(url || '').trim().replace(/\/+$/, '');
+    if (clean) localStorage.setItem('jk_quotation_source_url', clean);
+    else localStorage.removeItem('jk_quotation_source_url');
+  }
 
   const el = (id) => document.getElementById(id);
 
@@ -1146,9 +1162,11 @@
           ? 'POS Auto'
           : tx.source === 'csv_import'
             ? 'CSV'
-            : tx.source === 'offline_sync'
-              ? 'Phone Synced'
-              : tx.source;
+            : tx.source === 'quotation_import'
+              ? 'JK Quotation'
+              : tx.source === 'offline_sync'
+                ? 'Phone Synced'
+                : tx.source;
       titleLine.appendChild(src);
     }
 
@@ -1256,6 +1274,292 @@
     });
     el('tabKhata').classList.toggle('hidden', tab !== 'khata');
     el('tabActivity').classList.toggle('hidden', tab !== 'activity');
+    if (el('tabQuotations')) {
+      el('tabQuotations').classList.toggle('hidden', tab !== 'quotations');
+    }
+    if (tab === 'quotations') {
+      if (el('qtnSourceUrlInput') && !el('qtnSourceUrlInput').value) {
+        el('qtnSourceUrlInput').value = getJkQuotationSourceUrl();
+      }
+      loadJkQuotations({ silent: state.jkQuotationsLoadedOnce });
+    }
+  }
+
+  function formatDisplayDate(iso) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    return iso || 'Unknown Date';
+  }
+
+  function getFilteredJkQuotations() {
+    const dateFilter = String(state.jkQuotationDateFilter || '').trim();
+    return (state.jkQuotations || []).filter((q) => {
+      if (!dateFilter) return true;
+      return q.quoteDate === dateFilter;
+    });
+  }
+
+  function updateJkQuotationSelectionUi() {
+    const selectedQuotes = (state.jkQuotations || []).filter((q) =>
+      state.jkQuotationSelected.has(String(q.quoteNo))
+    );
+    const totalPaise = selectedQuotes.reduce((acc, q) => acc + Number(q.grandTotalPaise || 0), 0);
+    const summaryEl = el('qtnSelectionSummary');
+    if (summaryEl) {
+      summaryEl.textContent = `${selectedQuotes.length} selected · ${formatMoney(totalPaise)}`;
+    }
+    const disabled = selectedQuotes.length === 0;
+    if (el('btnImportQtnCredit')) el('btnImportQtnCredit').disabled = disabled;
+    if (el('btnImportQtnDebit')) el('btnImportQtnDebit').disabled = disabled;
+  }
+
+  function renderJkQuotationsView() {
+    const container = el('jkQuotationsContainer');
+    if (!container) return;
+    const filtered = getFilteredJkQuotations();
+    container.innerHTML = '';
+
+    if (!filtered.length) {
+      const p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = state.jkQuotationDateFilter
+        ? `No quotations found for ${formatDisplayDate(state.jkQuotationDateFilter)}.`
+        : 'No quotations loaded yet. Click "Fetch Quotations" above.';
+      container.appendChild(p);
+      updateJkQuotationSelectionUi();
+      return;
+    }
+
+    const groups = new Map();
+    for (const q of filtered) {
+      const key = q.quoteDate || 'Unknown';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(q);
+    }
+
+    const todayIso = localTodayKey();
+    for (const [dateKey, list] of groups.entries()) {
+      const groupEl = document.createElement('div');
+      groupEl.className = 'qtn-day-group';
+
+      const dayTotalPaise = list.reduce((acc, q) => acc + Number(q.grandTotalPaise || 0), 0);
+      const selectableInDay = list.filter((q) => q.amount > 0 && !q.imported);
+      const allDaySelected =
+        selectableInDay.length > 0 &&
+        selectableInDay.every((q) => state.jkQuotationSelected.has(String(q.quoteNo)));
+
+      const hdr = document.createElement('div');
+      hdr.className = 'qtn-day-header';
+
+      const titleWrap = document.createElement('label');
+      titleWrap.className = 'qtn-day-title';
+      const dayCb = document.createElement('input');
+      dayCb.type = 'checkbox';
+      dayCb.className = 'qtn-checkbox';
+      dayCb.checked = allDaySelected;
+      dayCb.disabled = selectableInDay.length === 0;
+      dayCb.title = 'Select all pending quotations for this day';
+      dayCb.addEventListener('change', () => {
+        for (const q of selectableInDay) {
+          const key = String(q.quoteNo);
+          if (dayCb.checked) state.jkQuotationSelected.add(key);
+          else state.jkQuotationSelected.delete(key);
+        }
+        renderJkQuotationsView();
+      });
+
+      const dateLabel = document.createElement('span');
+      const pretty = formatDisplayDate(dateKey);
+      dateLabel.textContent = dateKey === todayIso ? `Today (${pretty})` : pretty;
+      titleWrap.appendChild(dayCb);
+      titleWrap.appendChild(dateLabel);
+
+      const meta = document.createElement('span');
+      meta.className = 'qtn-day-meta';
+      meta.textContent = `${list.length} quotation${list.length === 1 ? '' : 's'} · Total ${formatMoney(dayTotalPaise)}`;
+
+      hdr.appendChild(titleWrap);
+      hdr.appendChild(meta);
+      groupEl.appendChild(hdr);
+
+      const listEl = document.createElement('div');
+      listEl.className = 'qtn-day-list';
+
+      for (const q of list) {
+        const key = String(q.quoteNo);
+        const isSelected = state.jkQuotationSelected.has(key);
+        const row = document.createElement('label');
+        row.className = `qtn-row${isSelected ? ' is-selected' : ''}${q.imported ? ' is-imported' : ''}`;
+
+        const left = document.createElement('div');
+        left.className = 'qtn-row-left';
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'qtn-checkbox';
+        cb.checked = isSelected;
+        cb.disabled = q.amount <= 0;
+        cb.addEventListener('change', () => {
+          if (cb.checked) state.jkQuotationSelected.add(key);
+          else state.jkQuotationSelected.delete(key);
+          row.classList.toggle('is-selected', cb.checked);
+          updateJkQuotationSelectionUi();
+        });
+
+        const body = document.createElement('div');
+        body.className = 'qtn-row-body';
+
+        const top = document.createElement('div');
+        top.className = 'qtn-row-top';
+
+        const noPill = document.createElement('span');
+        noPill.className = 'qtn-no-pill';
+        noPill.textContent = `#${q.quoteNo}`;
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'qtn-cust-name';
+        nameEl.textContent = q.customerName || 'Walk-in Customer';
+
+        top.appendChild(noPill);
+        top.appendChild(nameEl);
+
+        if (q.imported) {
+          const impBadge = document.createElement('span');
+          impBadge.className = 'qtn-badge-imported';
+          impBadge.textContent = '✓ In Ledger';
+          top.appendChild(impBadge);
+        } else if (!q.customerSavedInLedger) {
+          const newBadge = document.createElement('span');
+          newBadge.className = 'qtn-badge-new';
+          newBadge.textContent = 'New Customer (Auto-Saves)';
+          top.appendChild(newBadge);
+        } else {
+          const savedBadge = document.createElement('span');
+          savedBadge.className = 'qtn-badge-saved';
+          savedBadge.textContent = 'Saved Customer';
+          top.appendChild(savedBadge);
+        }
+
+        const sub1 = document.createElement('div');
+        sub1.className = 'qtn-row-sub';
+        const custParts = [];
+        if (q.customerPhone) custParts.push(`📞 ${q.customerPhone}`);
+        if (q.customerAddress) custParts.push(`📍 ${q.customerAddress}`);
+        sub1.textContent = custParts.join(' · ') || 'No phone / address in quotation';
+
+        const sub2 = document.createElement('div');
+        sub2.className = 'qtn-row-sub';
+        sub2.textContent = q.summaryNote || `Quotation #${q.quoteNo}`;
+
+        body.appendChild(top);
+        body.appendChild(sub1);
+        body.appendChild(sub2);
+        left.appendChild(cb);
+        left.appendChild(body);
+
+        const amtEl = document.createElement('div');
+        amtEl.className = 'qtn-row-amount';
+        amtEl.textContent = formatMoney(q.grandTotalPaise);
+
+        row.appendChild(left);
+        row.appendChild(amtEl);
+        listEl.appendChild(row);
+      }
+
+      groupEl.appendChild(listEl);
+      container.appendChild(groupEl);
+    }
+
+    updateJkQuotationSelectionUi();
+  }
+
+  async function loadJkQuotations({ silent = false } = {}) {
+    const btn = el('btnLoadJkQuotations');
+    const urlInput = el('qtnSourceUrlInput');
+    const sourceUrl = urlInput && urlInput.value.trim() ? urlInput.value.trim() : getJkQuotationSourceUrl();
+    setJkQuotationSourceUrl(sourceUrl);
+    if (urlInput) urlInput.value = sourceUrl;
+
+    if (!isDeviceNetworkOnline()) {
+      renderJkQuotationsView();
+      if (!silent) showToast('Internet required to load quotations from JK Quotation App');
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Loading...';
+    }
+    try {
+      const qs = new URLSearchParams({ url: sourceUrl });
+      const data = await api(`/api/jk-quotations?${qs.toString()}`, { timeoutMs: 36000 });
+      state.jkQuotations = Array.isArray(data.quotations) ? data.quotations : [];
+      state.jkQuotationsLoadedOnce = true;
+
+      const validNos = new Set(state.jkQuotations.map((q) => String(q.quoteNo)));
+      for (const s of Array.from(state.jkQuotationSelected)) {
+        if (!validNos.has(s)) state.jkQuotationSelected.delete(s);
+      }
+
+      renderJkQuotationsView();
+      if (!silent) {
+        showToast(`Loaded ${state.jkQuotations.length} quotations from JK Quotation App`);
+      }
+    } catch (err) {
+      renderJkQuotationsView();
+      if (!silent) showToast(err.message || 'Could not connect to JK Quotation App');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🔄 Fetch Quotations';
+      }
+    }
+  }
+
+  async function importSelectedJkQuotations(entryType) {
+    const selectedQuotes = (state.jkQuotations || []).filter((q) =>
+      state.jkQuotationSelected.has(String(q.quoteNo)) && q.amount > 0
+    );
+    if (!selectedQuotes.length) {
+      showToast('Select at least one quotation first');
+      return;
+    }
+
+    const creditBtn = el('btnImportQtnCredit');
+    const debitBtn = el('btnImportQtnDebit');
+    if (creditBtn) creditBtn.disabled = true;
+    if (debitBtn) debitBtn.disabled = true;
+
+    try {
+      const res = await api('/api/jk-quotations/import', {
+        method: 'POST',
+        body: { type: entryType, quotations: selectedQuotes },
+        timeoutMs: 25000,
+      });
+
+      const label = entryType === 'credit' ? 'Credit (You Gave)' : 'Debit (You Got)';
+      const parts = [`Saved ${res.imported} ${label} entr${res.imported === 1 ? 'y' : 'ies'}`];
+      if (res.createdCustomers > 0) {
+        parts.push(`auto-saved ${res.createdCustomers} new customer${res.createdCustomers === 1 ? '' : 's'}`);
+      }
+      if (res.skippedDuplicates > 0) {
+        parts.push(`skipped ${res.skippedDuplicates} duplicate${res.skippedDuplicates === 1 ? '' : 's'}`);
+      }
+      const msg = parts.join(' · ');
+
+      const notice = el('qtnImportResult');
+      if (notice) {
+        notice.textContent = msg;
+        notice.classList.remove('hidden');
+      }
+      showToast(msg);
+      state.jkQuotationSelected.clear();
+      await refreshAll();
+      await loadJkQuotations({ silent: true });
+    } catch (err) {
+      showToast(err.message || 'Failed to import selected quotations');
+      updateJkQuotationSelectionUi();
+    }
   }
 
   function openModal(id) {
@@ -2072,6 +2376,52 @@
     };
 
     if (el('btnLoadDemo')) el('btnLoadDemo').addEventListener('click', handleLoadDemo);
+
+    if (el('btnLoadJkQuotations')) {
+      el('btnLoadJkQuotations').addEventListener('click', () => loadJkQuotations({ silent: false }));
+    }
+    if (el('qtnDateFilter')) {
+      el('qtnDateFilter').addEventListener('change', (e) => {
+        state.jkQuotationDateFilter = e.target.value;
+        renderJkQuotationsView();
+      });
+    }
+    if (el('btnQtnToday')) {
+      el('btnQtnToday').addEventListener('click', () => {
+        state.jkQuotationDateFilter = localTodayKey();
+        if (el('qtnDateFilter')) el('qtnDateFilter').value = state.jkQuotationDateFilter;
+        renderJkQuotationsView();
+      });
+    }
+    if (el('btnQtnAllDays')) {
+      el('btnQtnAllDays').addEventListener('click', () => {
+        state.jkQuotationDateFilter = '';
+        if (el('qtnDateFilter')) el('qtnDateFilter').value = '';
+        renderJkQuotationsView();
+      });
+    }
+    if (el('btnQtnSelectAll')) {
+      el('btnQtnSelectAll').addEventListener('click', () => {
+        for (const q of getFilteredJkQuotations()) {
+          if (q.amount > 0 && !q.imported) {
+            state.jkQuotationSelected.add(String(q.quoteNo));
+          }
+        }
+        renderJkQuotationsView();
+      });
+    }
+    if (el('btnQtnClearSel')) {
+      el('btnQtnClearSel').addEventListener('click', () => {
+        state.jkQuotationSelected.clear();
+        renderJkQuotationsView();
+      });
+    }
+    if (el('btnImportQtnCredit')) {
+      el('btnImportQtnCredit').addEventListener('click', () => importSelectedJkQuotations('credit'));
+    }
+    if (el('btnImportQtnDebit')) {
+      el('btnImportQtnDebit').addEventListener('click', () => importSelectedJkQuotations('debit'));
+    }
 
     const refreshBtn = el('btnRefresh');
     if (refreshBtn) {

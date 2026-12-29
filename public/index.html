@@ -119,6 +119,7 @@
     <nav class="main-tabs no-print" aria-label="Views">
       <button type="button" class="tab-btn active" data-tab="khata">📒 Customer Khata</button>
       <button type="button" class="tab-btn" data-tab="activity">📊 Daily Summary &amp; Activity</button>
+      <button type="button" class="tab-btn" data-tab="quotations">📋 JK Quotations</button>
     </nav>
 
     <!-- Main Content: Customer Khata View -->
@@ -258,6 +259,58 @@
           <span class="muted">Live updates from counter, mobile &amp; POS</span>
         </div>
         <div id="globalActivityList" class="tx-list"></div>
+      </section>
+    </main>
+
+    <!-- Tab 3: JK Quotations Per-Day Import -->
+    <main id="tabQuotations" class="quotations-view hidden no-print">
+      <section class="panel">
+        <div class="panel-title-row">
+          <div>
+            <h2>📋 JK Quotations — Daily Import</h2>
+            <p class="muted">See quotations made per day in JK Quotation App, select single or multiple, and save as Credit or Debit.</p>
+          </div>
+          <button type="button" id="btnLoadJkQuotations" class="btn btn-primary btn-sm">🔄 Fetch Quotations</button>
+        </div>
+
+        <div class="qtn-controls-row">
+          <div class="qtn-date-controls">
+            <label class="qtn-inline-label">
+              <span>Date:</span>
+              <input id="qtnDateFilter" type="date" />
+            </label>
+            <button type="button" id="btnQtnToday" class="btn btn-secondary btn-sm">Today</button>
+            <button type="button" id="btnQtnAllDays" class="btn btn-secondary btn-sm">All Days</button>
+          </div>
+          <label class="qtn-url-wrap">
+            <span>Quotation App URL:</span>
+            <input id="qtnSourceUrlInput" type="url" placeholder="https://jk-traders-quotation-1.onrender.com" />
+          </label>
+        </div>
+
+        <div id="qtnActionBar" class="qtn-action-bar">
+          <div class="qtn-sel-left">
+            <strong id="qtnSelectionSummary">0 selected · ₹0.00</strong>
+            <div class="qtn-sel-helpers">
+              <button type="button" id="btnQtnSelectAll" class="btn btn-secondary btn-sm">Select All Pending</button>
+              <button type="button" id="btnQtnClearSel" class="btn btn-ghost btn-sm">Clear</button>
+            </div>
+          </div>
+          <div class="qtn-type-actions">
+            <button type="button" id="btnImportQtnCredit" class="btn btn-gave" disabled>
+              Credit (You Gave / Udhar)
+            </button>
+            <button type="button" id="btnImportQtnDebit" class="btn btn-got" disabled>
+              Debit (You Got / Jama)
+            </button>
+          </div>
+        </div>
+
+        <div id="qtnImportResult" class="notice hidden"></div>
+
+        <div id="jkQuotationsContainer" class="qtn-groups-container">
+          <p class="muted">Click "Fetch Quotations" to load daily quotations from JK Quotation App.</p>
+        </div>
       </section>
     </main>
   </div>

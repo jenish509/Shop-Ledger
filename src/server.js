@@ -8,6 +8,11 @@ const path = require('node:path');
 const { createLedgerDb } = require('./db');
 const { createPostgresLedgerDb } = require('./db-pg');
 const { parseCsvObjects, stringifyCsv } = require('./csv');
+const {
+  resolveSourceBaseUrl,
+  enrichQuotationsForLedger,
+  buildQuotationImportRows,
+} = require('./quotations-sync');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -487,6 +492,49 @@ function createAppServer({
           const result = await ledger.importTransactions(rows, 'csv_import');
           if (result.imported > 0 || result.createdCustomers > 0) {
             broadcastChange('csv_imported', { imported: result.imported });
+          }
+          return sendJson(res, 200, result);
+        }
+
+        if (pathname === '/api/jk-quotations' && method === 'GET') {
+          const sourceUrl = resolveSourceBaseUrl(url.searchParams.get('url'));
+          const syncRes = await fetch(`${sourceUrl}/api/sync`, {
+            headers: { Accept: 'application/json', 'Cache-Control': 'no-store' },
+            signal: AbortSignal.timeout(35000),
+          });
+          if (!syncRes.ok) {
+            return sendJson(res, 502, { error: `JK Quotation app returned HTTP ${syncRes.status}` });
+          }
+          const snap = await syncRes.json();
+          const [ledgerCustomers, recentTxs] = await Promise.all([
+            ledger.listCustomers(),
+            ledger.listAllTransactions({ limit: 2000 }),
+          ]);
+          const importedExternalIds = new Set(
+            recentTxs.map((t) => t.externalId).filter(Boolean)
+          );
+          const quotations = enrichQuotationsForLedger({
+            quotations: Array.isArray(snap.quotations) ? snap.quotations : [],
+            quotationCustomers: Array.isArray(snap.customers) ? snap.customers : [],
+            ledgerCustomers,
+            importedExternalIds,
+          });
+          return sendJson(res, 200, {
+            sourceUrl,
+            quotations,
+            totalQuotations: quotations.length,
+          });
+        }
+
+        if (pathname === '/api/jk-quotations/import' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const rows = buildQuotationImportRows(Array.isArray(body.quotations) ? body.quotations : [], body.type);
+          if (rows.length === 0) {
+            return sendJson(res, 400, { error: 'Select at least one quotation with a non-zero amount.' });
+          }
+          const result = await ledger.importTransactions(rows, 'quotation_import');
+          if (result.imported > 0 || result.createdCustomers > 0) {
+            broadcastChange('quotations_imported', { imported: result.imported });
           }
           return sendJson(res, 200, result);
         }

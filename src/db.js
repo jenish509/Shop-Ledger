@@ -526,12 +526,14 @@ function createLedgerDb(dbPath) {
 
     const existingId = findCustomerByPhoneOrName({ phone, name: customerName });
     if (existingId) {
-      // Backfill phone if the customer previously had none
-      if (phone) {
-        const current = db.prepare('SELECT phone FROM customers WHERE id = ?').get(existingId);
-        if (current && !current.phone) {
-          db.prepare('UPDATE customers SET phone = ?, updated_at = ? WHERE id = ?')
-            .run(normalizePhone(phone).slice(0, 30), new Date().toISOString(), existingId);
+      // Backfill phone/address if the customer previously had none
+      const current = db.prepare('SELECT phone, address FROM customers WHERE id = ?').get(existingId);
+      if (current) {
+        const nextPhone = !current.phone && phone ? normalizePhone(phone).slice(0, 30) : current.phone;
+        const nextAddr = !current.address && address ? String(address).trim().slice(0, 240) : current.address;
+        if (nextPhone !== current.phone || nextAddr !== current.address) {
+          db.prepare('UPDATE customers SET phone = ?, address = ?, updated_at = ? WHERE id = ?')
+            .run(nextPhone, nextAddr, new Date().toISOString(), existingId);
         }
       }
       return existingId;

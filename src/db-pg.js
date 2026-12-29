@@ -472,11 +472,15 @@ function createPostgresLedgerDb(connectionString) {
 
     const existingId = await findCustomerByPhoneOrName({ phone, name: customerName });
     if (existingId) {
-      if (phone) {
-        const current = await query('SELECT phone FROM customers WHERE id = $1', [existingId]);
-        if (current.rows[0] && !current.rows[0].phone) {
-          await query('UPDATE customers SET phone = $1, updated_at = $2 WHERE id = $3', [
-            normalizePhone(phone).slice(0, 30),
+      const current = await query('SELECT phone, address FROM customers WHERE id = $1', [existingId]);
+      if (current.rows[0]) {
+        const row = current.rows[0];
+        const nextPhone = !row.phone && phone ? normalizePhone(phone).slice(0, 30) : row.phone;
+        const nextAddr = !row.address && address ? String(address).trim().slice(0, 240) : row.address;
+        if (nextPhone !== row.phone || nextAddr !== row.address) {
+          await query('UPDATE customers SET phone = $1, address = $2, updated_at = $3 WHERE id = $4', [
+            nextPhone,
+            nextAddr,
             new Date().toISOString(),
             existingId,
           ]);
