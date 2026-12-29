@@ -19,6 +19,24 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+const WEB_BUNDLE_FILES = ['index.html', 'styles.css', 'app.js', 'offline-db.js', 'manifest.json', 'icon.svg'];
+
+function computeWebBundleVersion(publicDirPath) {
+  const hash = crypto.createHash('sha256');
+  for (const rel of WEB_BUNDLE_FILES) {
+    hash.update(`${rel}\n`);
+    const filePath = path.join(publicDirPath, rel);
+    if (fs.existsSync(filePath)) {
+      const normalized = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
+      hash.update(normalized);
+    } else {
+      hash.update('MISSING');
+    }
+    hash.update('\n');
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+
 function parseCookies(cookieHeader) {
   const out = {};
   if (!cookieHeader) return out;
@@ -206,12 +224,30 @@ function createAppServer({
         } catch {
           // ignore if missing
         }
+        const apkName = path.basename(String(meta.apkName || 'Kashish-Night-Wear.apk'));
+        const apkPath = path.join(__dirname, '..', apkName);
+        let apkAvailable = false;
+        let apkSizeBytes = 0;
+        try {
+          const st = fs.statSync(apkPath);
+          if (st.isFile() && st.size > 0) {
+            apkAvailable = true;
+            apkSizeBytes = st.size;
+          }
+        } catch {
+          // apk not on disk
+        }
         return sendJson(res, 200, {
           versionCode: Number(process.env.APK_VERSION_CODE || meta.versionCode || 1),
           versionName: process.env.APK_VERSION_NAME || meta.versionName || '1.0.0',
-          apkName: meta.apkName || 'Kashish-Night-Wear.apk',
-          downloadUrl: process.env.APK_DOWNLOAD_URL || meta.downloadUrl || '',
+          apkName,
+          apkAvailable,
+          apkSizeBytes,
+          apkUrl: '/download/Kashish-Night-Wear.apk',
+          downloadUrl: process.env.APK_DOWNLOAD_URL || meta.downloadUrl || '/download/Kashish-Night-Wear.apk',
           releaseNotes: process.env.APK_RELEASE_NOTES || meta.releaseNotes || '',
+          webVersion: computeWebBundleVersion(publicDir),
+          webFiles: WEB_BUNDLE_FILES,
         });
       }
 

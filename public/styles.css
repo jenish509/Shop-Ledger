@@ -152,6 +152,62 @@ body {
   color: #1e3a8a;
 }
 
+.app-update-banner {
+  max-width: 1320px;
+  margin: 12px auto 0;
+  padding: 12px 16px;
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  border-radius: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: 0 4px 12px rgba(30, 58, 138, 0.08);
+}
+
+.app-update-banner.is-web-ready {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+
+.app-update-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-update-info strong {
+  color: #1e3a8a;
+  font-size: 0.94rem;
+}
+
+.app-update-banner.is-web-ready .app-update-info strong {
+  color: var(--teal-dark);
+}
+
+.app-update-desc {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.app-update-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+.btn-ghost:hover {
+  background: rgba(15, 23, 42, 0.05);
+}
+
 .sync-banner-inner {
   max-width: 1320px;
   margin: 0 auto;

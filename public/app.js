@@ -645,19 +645,37 @@
 
     try {
       const qs = new URLSearchParams({
-        search: state.search,
-        filter: state.filter,
-        sort: state.sort,
         today: localTodayKey(),
       });
       const data = await api(`/api/state?${qs.toString()}`);
       state.offlineMode = false;
 
-      const existingDetails = (state.baseSnapshot && state.baseSnapshot.customerDetails) || {};
+      const prevDetails = (state.baseSnapshot && state.baseSnapshot.customerDetails) || {};
+      const liveDetails = {};
+      for (const c of data.customers || []) {
+        const key = String(c.id);
+        const existing = prevDetails[key];
+        liveDetails[key] = existing
+          ? {
+              ...existing,
+              name: c.name,
+              phone: c.phone || '',
+              address: c.address || '',
+              notes: c.notes || '',
+              totalCreditPaise: c.totalCreditPaise || 0,
+              totalPaymentPaise: c.totalPaymentPaise || 0,
+              balancePaise: c.balancePaise || 0,
+              txCount: c.txCount || 0,
+              lastTransactionAt: c.lastTransactionAt || null,
+              updatedAt: c.updatedAt,
+            }
+          : { ...c, transactions: [] };
+      }
+
       if (state.selectedCustomerId && !String(state.selectedCustomerId).startsWith('tmp-')) {
         try {
           const detail = await api(`/api/customers/${state.selectedCustomerId}`);
-          existingDetails[String(state.selectedCustomerId)] = detail.customer;
+          liveDetails[String(state.selectedCustomerId)] = detail.customer;
         } catch {
           // ignore if deleted
         }
@@ -667,13 +685,12 @@
         settings: data.settings,
         summary: data.summary,
         customers: data.customers,
-        customerDetails: existingDetails,
+        customerDetails: liveDetails,
         cachedAt: new Date().toISOString(),
       };
 
-      // Persist snapshot if no search/filter narrowed the customer list
+      await Offline.saveSnapshot(state.baseSnapshot);
       if (!state.search && state.filter === 'all') {
-        await Offline.saveSnapshot(state.baseSnapshot);
         refreshOfflineBundleInBackground();
       }
 
@@ -1419,18 +1436,170 @@
     openModal('settingsModal');
   }
 
+  function isDeviceNetworkOnline() {
+    if (!navigator.onLine) return false;
+    if (window.AndroidApp && typeof window.AndroidApp.isNetworkAvailable === 'function') {
+      try {
+        return Boolean(window.AndroidApp.isNetworkAvailable());
+      } catch {
+        return navigator.onLine;
+      }
+    }
+    return true;
+  }
+
+  function initAndroidInAppUpdater() {
+    const banner = el('appUpdateBanner');
+    const titleEl = el('appUpdateTitle');
+    const descEl = el('appUpdateDesc');
+    const actionBtn = el('btnAppUpdateAction');
+    const dismissBtn = el('btnAppUpdateDismiss');
+    if (!banner || !titleEl || !descEl || !actionBtn || !dismissBtn) return;
+
+    let latestStatus = null;
+    let dismissedKey = '';
+
+    function renderUpdateStatus(raw) {
+      let status = raw;
+      if (typeof raw === 'string') {
+        try {
+          status = JSON.parse(raw);
+        } catch {
+          return;
+        }
+      }
+      if (!status || typeof status !== 'object') return;
+      latestStatus = status;
+
+      const hasApkUpdate =
+        status.apkUpdate &&
+        Number(status.apkUpdate.versionCode || 0) > Number(status.versionCode || 0);
+      const hasWebUpdate = Boolean(status.webUpdateReady);
+      const isDownloading = Boolean(status.apkDownloading);
+      const apkError = String(status.apkError || '').trim();
+
+      const stateKey = isDownloading
+        ? 'downloading'
+        : apkError
+          ? `err:${apkError}`
+          : hasApkUpdate
+            ? `apk:${status.apkUpdate.versionCode}`
+            : hasWebUpdate
+              ? `web:${status.pendingWebVersion || ''}`
+              : '';
+
+      if (!stateKey || (!isDownloading && !apkError && dismissedKey === stateKey)) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      banner.classList.remove('hidden');
+      banner.classList.toggle('is-web-ready', hasWebUpdate && !hasApkUpdate && !isDownloading && !apkError);
+      dismissBtn.classList.toggle('hidden', isDownloading);
+
+      if (isDownloading) {
+        const pct = Number.isFinite(Number(status.apkDownloadProgress))
+          ? Math.max(0, Math.min(100, Math.round(Number(status.apkDownloadProgress))))
+          : 0;
+        titleEl.textContent = '⏳ Downloading App Update...';
+        descEl.textContent = pct > 0 ? `${pct}% complete — installer will open automatically` : 'Connecting to server...';
+        actionBtn.textContent = `${pct}%`;
+        actionBtn.disabled = true;
+      } else if (apkError) {
+        titleEl.textContent = '⚠️ App Update Failed';
+        descEl.textContent = apkError;
+        actionBtn.textContent = '↻ Retry Update';
+        actionBtn.disabled = false;
+      } else if (hasApkUpdate) {
+        const notes = String(status.apkUpdate.releaseNotes || '').trim();
+        titleEl.textContent = `📲 New App Update v${status.apkUpdate.versionName || ''} Available`;
+        descEl.textContent = notes || 'Tap Update Now to download and install the latest app version.';
+        actionBtn.textContent = '⬇ Update Now';
+        actionBtn.disabled = false;
+      } else if (hasWebUpdate) {
+        titleEl.textContent = '✨ New Features Ready';
+        descEl.textContent = 'Latest app screen update downloaded automatically. Tap Reload Now to apply.';
+        actionBtn.textContent = '🔄 Reload Now';
+        actionBtn.disabled = false;
+      }
+    }
+
+    window.__onAndroidUpdateStatus = renderUpdateStatus;
+
+    actionBtn.addEventListener('click', () => {
+      if (!latestStatus || !window.AndroidApp) return;
+      const hasApkUpdate =
+        latestStatus.apkUpdate &&
+        Number(latestStatus.apkUpdate.versionCode || 0) > Number(latestStatus.versionCode || 0);
+      if (hasApkUpdate || latestStatus.apkError) {
+        const url =
+          (latestStatus.apkUpdate && (latestStatus.apkUpdate.apkUrl || latestStatus.apkUpdate.downloadUrl)) ||
+          '/download/Kashish-Night-Wear.apk';
+        if (typeof window.AndroidApp.startApkUpdate === 'function') {
+          window.AndroidApp.startApkUpdate(url);
+        } else if (typeof window.AndroidApp.downloadAndInstallApk === 'function') {
+          state.pendingApkUrl = url;
+          window.AndroidApp.downloadAndInstallApk(url);
+        }
+      } else if (latestStatus.webUpdateReady && typeof window.AndroidApp.reloadLatestApp === 'function') {
+        window.AndroidApp.reloadLatestApp();
+      }
+    });
+
+    dismissBtn.addEventListener('click', () => {
+      if (latestStatus) {
+        const hasApkUpdate =
+          latestStatus.apkUpdate &&
+          Number(latestStatus.apkUpdate.versionCode || 0) > Number(latestStatus.versionCode || 0);
+        dismissedKey = hasApkUpdate
+          ? `apk:${latestStatus.apkUpdate.versionCode}`
+          : latestStatus.webUpdateReady
+            ? `web:${latestStatus.pendingWebVersion || ''}`
+            : '';
+      }
+      banner.classList.add('hidden');
+    });
+
+    if (window.AndroidApp && typeof window.AndroidApp.getAppVersionInfo === 'function') {
+      try {
+        renderUpdateStatus(window.AndroidApp.getAppVersionInfo());
+      } catch {
+        // ignore
+      }
+      if (typeof window.AndroidApp.checkForUpdates === 'function') {
+        window.AndroidApp.checkForUpdates();
+      }
+    }
+  }
+
   async function checkForApkUpdate(manual = false) {
-    if (!window.AndroidApp || !navigator.onLine) return;
+    if (!window.AndroidApp || !isDeviceNetworkOnline()) {
+      if (manual) showToast('No internet connection on device');
+      return;
+    }
+    if (typeof window.AndroidApp.checkForUpdates === 'function') {
+      window.AndroidApp.checkForUpdates();
+    }
     try {
-      const info = await api('/api/app-version', { timeoutMs: 6000 });
+      const info = await api('/api/app-version', { timeoutMs: 8000 });
       const currentCode = Number(window.AndroidApp.getVersionCode ? window.AndroidApp.getVersionCode() : 0);
-      if (info && Number(info.versionCode) > currentCode && info.downloadUrl) {
-        state.pendingApkUrl = info.downloadUrl;
-        el('apkUpdateText').textContent = `📲 New app update v${info.versionName} available!`;
-        el('apkUpdateBanner').classList.remove('hidden');
+      const hasBridgeStatus = typeof window.AndroidApp.getAppVersionInfo === 'function';
+      if (info && Number(info.versionCode) > currentCode && (info.apkUrl || info.downloadUrl)) {
+        state.pendingApkUrl = info.downloadUrl || info.apkUrl;
+        if (!hasBridgeStatus && typeof window.__onAndroidUpdateStatus === 'function') {
+          window.__onAndroidUpdateStatus({
+            versionCode: currentCode,
+            versionName: window.AndroidApp.getVersionName ? window.AndroidApp.getVersionName() : '',
+            apkUpdate: {
+              versionCode: info.versionCode,
+              versionName: info.versionName,
+              apkUrl: info.downloadUrl || info.apkUrl,
+              releaseNotes: info.releaseNotes || '',
+            },
+          });
+        }
         if (manual) showToast(`Update v${info.versionName} ready — tap Update Now`);
       } else {
-        el('apkUpdateBanner').classList.add('hidden');
         if (manual) showToast('You already have the latest app version');
       }
     } catch {
@@ -1610,8 +1779,19 @@
         closeModal('customerModal');
         state.selectedCustomerId = null;
         state.selectedCustomer = null;
+        if (state.baseSnapshot) {
+          if (Array.isArray(state.baseSnapshot.customers)) {
+            state.baseSnapshot.customers = state.baseSnapshot.customers.filter(
+              (c) => String(c.id) !== String(editId)
+            );
+          }
+          if (state.baseSnapshot.customerDetails) {
+            delete state.baseSnapshot.customerDetails[String(editId)];
+          }
+        }
         el('customersPane').classList.remove('hidden-mobile');
         el('detailPane').classList.add('empty-mobile');
+        renderFromStateSnapshot();
       };
 
       if (!navigator.onLine || state.offlineMode || String(editId).startsWith('tmp-')) {
@@ -1893,12 +2073,39 @@
 
     if (el('btnLoadDemo')) el('btnLoadDemo').addEventListener('click', handleLoadDemo);
 
-    el('btnUpdateApk').addEventListener('click', () => {
-      if (window.AndroidApp && state.pendingApkUrl && typeof window.AndroidApp.downloadAndInstallApk === 'function') {
-        showToast('Downloading update...');
-        window.AndroidApp.downloadAndInstallApk(state.pendingApkUrl);
-      }
-    });
+    const refreshBtn = el('btnRefresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', async () => {
+        if (!isDeviceNetworkOnline()) {
+          state.offlineMode = true;
+          updateSyncUi();
+          showToast('No internet connection on device');
+          return;
+        }
+        refreshBtn.disabled = true;
+        refreshBtn.innerHTML = '<span>⏳ Syncing...</span>';
+        try {
+          if (window.AndroidApp && typeof window.AndroidApp.checkForUpdates === 'function') {
+            window.AndroidApp.checkForUpdates();
+          }
+          await refreshAll();
+          connectLiveUpdates();
+          await refreshOfflineBundleInBackground();
+          if (!state.offlineMode && !window.AndroidApp && !(state.pendingQueue && state.pendingQueue.length)) {
+            window.location.reload();
+            return;
+          }
+          showToast(state.offlineMode ? 'Offline — could not reach server' : 'Refreshed & synced with server');
+        } catch {
+          showToast('Could not reach server');
+        } finally {
+          refreshBtn.disabled = false;
+          refreshBtn.innerHTML = '<span>🔄 Refresh</span>';
+        }
+      });
+    }
+
+    initAndroidInAppUpdater();
 
     el('btnCheckApkUpdate').addEventListener('click', () => {
       checkForApkUpdate(true);

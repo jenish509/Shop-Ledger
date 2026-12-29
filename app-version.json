@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "2.1.0",
+  "versionCode": 4,
+  "versionName": "2.2.0",
   "apkName": "Kashish-Night-Wear.apk",
   "downloadUrl": "https://shop-ledger-qnth.onrender.com/download/Kashish-Night-Wear.apk",
-  "releaseNotes": "Renamed to JK and added phone directory customer suggestions"
+  "releaseNotes": "Quotation-style in-app updater, Refresh button & instant customer delete"
 }

@@ -52,6 +52,9 @@
         </div>
 
         <div class="topbar-actions">
+          <button type="button" id="btnRefresh" class="btn btn-secondary" title="Refresh and sync latest data">
+            <span>🔄 Refresh</span>
+          </button>
           <button type="button" id="btnOpenImport" class="btn btn-secondary">
             <span>⚡ Auto-Import / API</span>
           </button>
@@ -76,11 +79,15 @@
       </div>
     </div>
 
-    <!-- Native APK Update Banner (shown only inside Android APK when newer release exists) -->
-    <div id="apkUpdateBanner" class="sync-banner pending-online hidden no-print" role="status" aria-live="polite">
-      <div class="sync-banner-inner">
-        <span id="apkUpdateText">📲 A new Android app update is available.</span>
-        <button type="button" id="btnUpdateApk" class="btn btn-sm btn-primary">Update Now</button>
+    <!-- Native APK / Web Update Banner (matching Quotation app updater) -->
+    <div id="appUpdateBanner" class="app-update-banner hidden no-print" role="status" aria-live="polite">
+      <div class="app-update-info">
+        <strong id="appUpdateTitle">Update Available</strong>
+        <span id="appUpdateDesc" class="app-update-desc"></span>
+      </div>
+      <div class="app-update-actions">
+        <button type="button" id="btnAppUpdateAction" class="btn btn-primary btn-sm">⬇ Update Now</button>
+        <button type="button" id="btnAppUpdateDismiss" class="btn btn-ghost btn-sm" aria-label="Dismiss update notification">Later</button>
       </div>
     </div>
 

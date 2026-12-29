@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.security.MessageDigest
 
 plugins {
   alias(libs.plugins.android.application)
@@ -10,6 +11,32 @@ plugins {
 val appVersionMeta = JsonSlurper().parse(rootProject.file("../app-version.json")) as Map<String, Any>
 val appVersionCode = (appVersionMeta["versionCode"] as Number).toInt()
 val appVersionName = appVersionMeta["versionName"].toString()
+
+fun computeWebBundleHash(publicDir: File): String {
+  val files = listOf(
+    "index.html",
+    "styles.css",
+    "app.js",
+    "offline-db.js",
+    "manifest.json",
+    "icon.svg"
+  )
+  val digest = MessageDigest.getInstance("SHA-256")
+  for (rel in files) {
+    digest.update("$rel\n".toByteArray(Charsets.UTF_8))
+    val f = File(publicDir, rel)
+    if (f.exists()) {
+      val normalized = f.readText(Charsets.UTF_8).replace("\r\n", "\n")
+      digest.update(normalized.toByteArray(Charsets.UTF_8))
+    } else {
+      digest.update("MISSING".toByteArray(Charsets.UTF_8))
+    }
+    digest.update("\n".toByteArray(Charsets.UTF_8))
+  }
+  return digest.digest().joinToString("") { "%02x".format(it) }.take(16)
+}
+
+val webBundleHash = computeWebBundleHash(rootProject.file("../public"))
 
 val releaseStoreFile = System.getenv("ANDROID_KEYSTORE_PATH")
   ?.takeIf { it.isNotBlank() }
@@ -27,6 +54,7 @@ android {
     targetSdk = 35
     versionCode = appVersionCode
     versionName = appVersionName
+    buildConfigField("String", "WEB_BUNDLE_HASH", "\"$webBundleHash\"")
   }
 
   signingConfigs {
