@@ -1,7 +1,7 @@
 {
-  "versionCode": 5,
-  "versionName": "2.3.0",
+  "versionCode": 6,
+  "versionName": "2.4.0",
   "apkName": "Kashish-Night-Wear.apk",
   "downloadUrl": "https://shop-ledger-qnth.onrender.com/download/Kashish-Night-Wear.apk",
-  "releaseNotes": "Connect JK Quotation App: import daily quotations as Credit or Debit with auto-saved customer details"
+  "releaseNotes": "Instant app launch (no Render loading screen) and reliable JK Quotations fetch with cold-start retry"
 }

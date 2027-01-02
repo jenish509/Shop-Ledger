@@ -221,7 +221,12 @@ class MainActivity : ComponentActivity() {
     Thread {
       try {
         val baseUrl = LIVE_SERVER_URL.trimEnd('/')
-        val raw = fetchUrlString("$baseUrl/api/app-version", 25000)
+        val raw = try {
+          fetchUrlString("$baseUrl/api/app-version", 25000)
+        } catch (_: Exception) {
+          Thread.sleep(2000)
+          fetchUrlString("$baseUrl/api/app-version", 35000)
+        }
         val meta = JSONObject(raw)
 
         val serverCode = meta.optInt("versionCode", 0)
@@ -283,9 +288,7 @@ class MainActivity : ComponentActivity() {
               val targetDir = File(filesDir, "web_ota")
               if (targetDir.exists()) targetDir.deleteRecursively()
               if (tmpDir.renameTo(targetDir)) {
-                if (fellBackToBundled) {
-                  webUpdateReady = true
-                }
+                webUpdateReady = true
                 pendingWebVersion = serverWebVer
               }
             } else {
@@ -341,7 +344,7 @@ class MainActivity : ComponentActivity() {
       runOnUiThread {
         val wv = webViewRef ?: return@runOnUiThread
         wv.clearCache(true)
-        wv.loadUrl(LIVE_SERVER_URL)
+        wv.loadUrl(BUNDLED_FALLBACK_URL)
       }
     }
 
@@ -805,7 +808,7 @@ class MainActivity : ComponentActivity() {
               }
             }
 
-            loadUrl(LIVE_SERVER_URL)
+            loadUrl(BUNDLED_FALLBACK_URL)
           }
         }
       )

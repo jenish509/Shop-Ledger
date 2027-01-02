@@ -28,9 +28,31 @@
     jkQuotationSelected: new Set(),
     jkQuotationDateFilter: '',
     jkQuotationsLoadedOnce: false,
+    jkQuotationError: '',
+    jkQuotationLoading: false,
   };
 
   const DEFAULT_JK_QUOTATION_URL = 'https://jk-traders-quotation-1.onrender.com';
+  const JK_QUOTATIONS_CACHE_KEY = 'jk_quotations_cache_v1';
+
+  function loadCachedJkQuotations() {
+    try {
+      const raw = localStorage.getItem(JK_QUOTATIONS_CACHE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCachedJkQuotations(list) {
+    try {
+      localStorage.setItem(JK_QUOTATIONS_CACHE_KEY, JSON.stringify(Array.isArray(list) ? list : []));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
 
   function getJkQuotationSourceUrl() {
     return (localStorage.getItem('jk_quotation_source_url') || DEFAULT_JK_QUOTATION_URL).trim().replace(/\/+$/, '');
@@ -1281,7 +1303,11 @@
       if (el('qtnSourceUrlInput') && !el('qtnSourceUrlInput').value) {
         el('qtnSourceUrlInput').value = getJkQuotationSourceUrl();
       }
-      loadJkQuotations({ silent: state.jkQuotationsLoadedOnce });
+      if (!state.jkQuotations.length) {
+        state.jkQuotations = loadCachedJkQuotations();
+        if (state.jkQuotations.length) renderJkQuotationsView();
+      }
+      loadJkQuotations({ silent: Boolean(state.jkQuotations.length) });
     }
   }
 
@@ -1320,12 +1346,37 @@
     container.innerHTML = '';
 
     if (!filtered.length) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = state.jkQuotationDateFilter
-        ? `No quotations found for ${formatDisplayDate(state.jkQuotationDateFilter)}.`
-        : 'No quotations loaded yet. Click "Fetch Quotations" above.';
-      container.appendChild(p);
+      if (state.jkQuotationLoading) {
+        const loadingCard = document.createElement('div');
+        loadingCard.className = 'phone-perm-card';
+        loadingCard.innerHTML =
+          '<strong>⏳ Connecting to JK Quotation App...</strong><span class="phone-dir-meta">Waking cloud server if asleep (may take up to 30 seconds on first open).</span>';
+        container.appendChild(loadingCard);
+      } else if (state.jkQuotationError) {
+        const errCard = document.createElement('div');
+        errCard.className = 'phone-perm-card';
+        const strong = document.createElement('strong');
+        strong.textContent = '⚠️ Could not load quotations';
+        const msg = document.createElement('span');
+        msg.className = 'phone-dir-meta';
+        msg.textContent = state.jkQuotationError;
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'btn btn-primary btn-sm';
+        retryBtn.textContent = '↻ Try Again';
+        retryBtn.addEventListener('click', () => loadJkQuotations({ silent: false }));
+        errCard.appendChild(strong);
+        errCard.appendChild(msg);
+        errCard.appendChild(retryBtn);
+        container.appendChild(errCard);
+      } else {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = state.jkQuotationDateFilter
+          ? `No quotations found for ${formatDisplayDate(state.jkQuotationDateFilter)}.`
+          : 'No quotations found yet. Click "Fetch Quotations" above.';
+        container.appendChild(p);
+      }
       updateJkQuotationSelectionUi();
       return;
     }
@@ -1473,6 +1524,131 @@
     updateJkQuotationSelectionUi();
   }
 
+  function parseQuoteDateIsoLocal(rawDate, fallbackIso) {
+    const raw = String(rawDate || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const ddmmyyyy = raw.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    if (ddmmyyyy) return `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}`;
+    const fb = String(fallbackIso || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fb)) return fb;
+    return localTodayKey();
+  }
+
+  function buildDirectEnrichedQuotations(snap) {
+    const existingCustomers =
+      (state.baseSnapshot && Array.isArray(state.baseSnapshot.customers) && state.baseSnapshot.customers) ||
+      state.customers ||
+      [];
+    const qCustomers = Array.isArray(snap.customers) ? snap.customers : [];
+    const importedIds = new Set();
+    const details = (state.baseSnapshot && state.baseSnapshot.customerDetails) || {};
+    for (const d of Object.values(details)) {
+      for (const t of (d && d.transactions) || []) {
+        if (t && t.externalId) importedIds.add(String(t.externalId));
+      }
+    }
+
+    const out = [];
+    for (const q of Array.isArray(snap.quotations) ? snap.quotations : []) {
+      if (!q || !q.quoteNo) continue;
+      const quoteNo = String(q.quoteNo).trim();
+      const lines = String(q.customerDetails || '')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const initName = lines[0] || '';
+      const initAddr = lines.slice(1).join(', ');
+      const initPhone = String(q.customerPhone || '').trim();
+      const qPhoneKey = normalizePhoneDigits(initPhone);
+      const matchedSrc = qCustomers.find((c) => {
+        if (!c) return false;
+        const cp = normalizePhoneDigits(c.phone);
+        if (qPhoneKey && cp && qPhoneKey === cp) return true;
+        return initName && String(c.name || '').trim().toLowerCase() === initName.toLowerCase();
+      });
+      const customerName = initName || (matchedSrc ? String(matchedSrc.name || '').trim() : '') || 'Walk-in Customer';
+      const customerPhone = initPhone || (matchedSrc ? String(matchedSrc.phone || '').trim() : '');
+      const customerAddress =
+        initAddr || (matchedSrc ? String(matchedSrc.address || '').replace(/\r?\n/g, ', ').trim() : '');
+      const cPhoneKey = normalizePhoneDigits(customerPhone);
+      const savedLedger = existingCustomers.some((c) => {
+        const cp = normalizePhoneDigits(c && c.phone);
+        if (cPhoneKey && cp && cPhoneKey === cp) return true;
+        return String((c && c.name) || '').trim().toLowerCase() === customerName.toLowerCase();
+      });
+      const items = Array.isArray(q.items)
+        ? q.items.filter((it) => it && (String(it.name || '').trim() || Number(it.qty || 0) > 0 || Number(it.price || 0) > 0))
+        : [];
+      const names = items.map((it) => String(it.name || '').trim()).filter(Boolean);
+      const preview = names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : '');
+      const countPart = items.length ? `${items.length} item${items.length === 1 ? '' : 's'}` : '';
+      const detailPart = [countPart, preview].filter(Boolean).join(': ');
+      const extraNote = String(q.note || '').trim();
+      const summaryNote = [`Quotation #${quoteNo}`, detailPart ? `(${detailPart})` : '', extraNote ? `— ${extraNote}` : '']
+        .filter(Boolean)
+        .join(' ');
+      const grandTotalPaise = Math.max(0, Math.round(Number(q.grandTotalPaise || 0)));
+      const externalId = `jk-qtn-${quoteNo}`;
+      out.push({
+        quoteNo,
+        externalId,
+        quoteDate: parseQuoteDateIsoLocal(q.quoteDate, q.updatedAt || q.createdAt),
+        customerName,
+        customerPhone,
+        customerAddress,
+        grandTotalPaise,
+        amount: grandTotalPaise / 100,
+        totalQty: Number(q.totalQty || 0),
+        itemCount: items.length,
+        summaryNote,
+        imported: importedIds.has(externalId),
+        customerSavedInLedger: savedLedger,
+        updatedAt: q.updatedAt || q.createdAt || '',
+      });
+    }
+    out.sort((a, b) => {
+      const d = String(b.quoteDate).localeCompare(String(a.quoteDate));
+      if (d !== 0) return d;
+      const na = Number(a.quoteNo);
+      const nb = Number(b.quoteNo);
+      if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return nb - na;
+      return String(b.quoteNo).localeCompare(String(a.quoteNo));
+    });
+    return out;
+  }
+
+  async function fetchDirectFromQuotationApp(sourceUrl) {
+    let lastErr = null;
+    for (let i = 0; i < 2; i += 1) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 32000);
+      try {
+        const res = await fetch(`${sourceUrl}/api/sync`, {
+          headers: { Accept: 'application/json', 'Cache-Control': 'no-store' },
+          signal: ctrl.signal,
+        });
+        clearTimeout(t);
+        if (!res.ok) {
+          lastErr = new Error(`JK Quotation app returned HTTP ${res.status}`);
+          if (res.status >= 500 && i === 0) {
+            await new Promise((r) => setTimeout(r, 2500));
+            continue;
+          }
+          throw lastErr;
+        }
+        const snap = await res.json();
+        return buildDirectEnrichedQuotations(snap);
+      } catch (err) {
+        clearTimeout(t);
+        lastErr = err;
+        if (i === 0) {
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+    }
+    throw lastErr || new Error('Could not connect to JK Quotation App');
+  }
+
   async function loadJkQuotations({ silent = false } = {}) {
     const btn = el('btnLoadJkQuotations');
     const urlInput = el('qtnSourceUrlInput');
@@ -1481,38 +1657,54 @@
     if (urlInput) urlInput.value = sourceUrl;
 
     if (!isDeviceNetworkOnline()) {
+      state.jkQuotationError = 'No internet connection on device';
       renderJkQuotationsView();
       if (!silent) showToast('Internet required to load quotations from JK Quotation App');
       return;
     }
 
+    state.jkQuotationLoading = true;
+    state.jkQuotationError = '';
     if (btn) {
       btn.disabled = true;
       btn.textContent = '⏳ Loading...';
     }
+    renderJkQuotationsView();
+
     try {
-      const qs = new URLSearchParams({ url: sourceUrl });
-      const data = await api(`/api/jk-quotations?${qs.toString()}`, { timeoutMs: 36000 });
-      state.jkQuotations = Array.isArray(data.quotations) ? data.quotations : [];
+      let list = null;
+      try {
+        const qs = new URLSearchParams({ url: sourceUrl });
+        const data = await api(`/api/jk-quotations?${qs.toString()}`, { timeoutMs: 55000 });
+        list = Array.isArray(data.quotations) ? data.quotations : [];
+      } catch {
+        // Fallback directly to JK Quotation App if Ledger server was waking up or returned transient error
+        list = await fetchDirectFromQuotationApp(sourceUrl);
+      }
+
+      state.jkQuotations = list;
       state.jkQuotationsLoadedOnce = true;
+      state.jkQuotationError = '';
+      saveCachedJkQuotations(list);
 
       const validNos = new Set(state.jkQuotations.map((q) => String(q.quoteNo)));
       for (const s of Array.from(state.jkQuotationSelected)) {
         if (!validNos.has(s)) state.jkQuotationSelected.delete(s);
       }
 
-      renderJkQuotationsView();
       if (!silent) {
         showToast(`Loaded ${state.jkQuotations.length} quotations from JK Quotation App`);
       }
     } catch (err) {
-      renderJkQuotationsView();
-      if (!silent) showToast(err.message || 'Could not connect to JK Quotation App');
+      state.jkQuotationError = (err && err.message) || 'Could not reach JK Quotation App';
+      if (!silent) showToast(state.jkQuotationError);
     } finally {
+      state.jkQuotationLoading = false;
       if (btn) {
         btn.disabled = false;
         btn.textContent = '🔄 Fetch Quotations';
       }
+      renderJkQuotationsView();
     }
   }
 
@@ -2479,8 +2671,13 @@
     state.baseSnapshot = await Offline.getSnapshot();
     state.pendingQueue = await Offline.getQueue();
 
+    // Render cached snapshot immediately so the app feels instant even while Render server wakes up
+    if (state.baseSnapshot) {
+      renderFromStateSnapshot();
+    }
+
     try {
-      const auth = await api('/api/auth/status');
+      const auth = await api('/api/auth/status', { timeoutMs: 35000 });
       el('pinShopTitle').textContent = auth.shopName || 'JK';
       checkForApkUpdate(false);
       if (!auth.pinEnabled) {

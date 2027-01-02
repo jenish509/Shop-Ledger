@@ -340,9 +340,16 @@ test('Offline batch sync maps temp IDs, deduplicates retries, and serves offline
   }
 });
 
-test('Connects with JK Quotation app per-day list, imports selected as Credit or Debit, and auto-saves missing customers', async () => {
+test('Connects with JK Quotation app per-day list, retries transient 502 cold starts, imports selected as Credit or Debit, and auto-saves missing customers', async () => {
+  let syncAttempts = 0;
   const mockQuotationApp = http.createServer((req, res) => {
     if (req.url === '/api/sync') {
+      syncAttempts += 1;
+      if (syncAttempts === 1) {
+        res.writeHead(502, { 'Content-Type': 'text/plain' });
+        res.end('Waking up');
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({

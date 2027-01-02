@@ -186,6 +186,31 @@ function buildQuotationImportRows(items = [], rawEntryType = 'credit') {
   return rows;
 }
 
+async function fetchQuotationSnapshotWithRetry(sourceUrl, { attempts = 3, perAttemptMs = 30000 } = {}) {
+  let lastError = null;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const res = await fetch(`${sourceUrl}/api/sync`, {
+        headers: { Accept: 'application/json', 'Cache-Control': 'no-store' },
+        signal: AbortSignal.timeout(perAttemptMs),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+      lastError = new Error(`JK Quotation app returned HTTP ${res.status}`);
+      if (![502, 503, 504, 429].includes(res.status)) {
+        throw lastError;
+      }
+    } catch (err) {
+      lastError = err;
+    }
+    if (i < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
+  }
+  throw lastError || new Error('Could not reach JK Quotation app');
+}
+
 module.exports = {
   DEFAULT_JK_QUOTATION_URL,
   parseCustomerBlock,
@@ -195,4 +220,5 @@ module.exports = {
   resolveSourceBaseUrl,
   enrichQuotationsForLedger,
   buildQuotationImportRows,
+  fetchQuotationSnapshotWithRetry,
 };

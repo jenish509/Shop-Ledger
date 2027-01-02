@@ -12,6 +12,7 @@ const {
   resolveSourceBaseUrl,
   enrichQuotationsForLedger,
   buildQuotationImportRows,
+  fetchQuotationSnapshotWithRetry,
 } = require('./quotations-sync');
 
 const MIME_TYPES = {
@@ -498,14 +499,12 @@ function createAppServer({
 
         if (pathname === '/api/jk-quotations' && method === 'GET') {
           const sourceUrl = resolveSourceBaseUrl(url.searchParams.get('url'));
-          const syncRes = await fetch(`${sourceUrl}/api/sync`, {
-            headers: { Accept: 'application/json', 'Cache-Control': 'no-store' },
-            signal: AbortSignal.timeout(35000),
-          });
-          if (!syncRes.ok) {
-            return sendJson(res, 502, { error: `JK Quotation app returned HTTP ${syncRes.status}` });
+          let snap;
+          try {
+            snap = await fetchQuotationSnapshotWithRetry(sourceUrl);
+          } catch (err) {
+            return sendJson(res, 502, { error: err.message || 'Could not reach JK Quotation app' });
           }
-          const snap = await syncRes.json();
           const [ledgerCustomers, recentTxs] = await Promise.all([
             ledger.listCustomers(),
             ledger.listAllTransactions({ limit: 2000 }),
