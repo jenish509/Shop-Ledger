@@ -55,7 +55,7 @@
   }
 
   function getJkQuotationSourceUrl() {
-    return (localStorage.getItem('jk_quotation_source_url') || DEFAULT_JK_QUOTATION_URL).trim().replace(/\/+$/, '');
+    return DEFAULT_JK_QUOTATION_URL;
   }
 
   function setJkQuotationSourceUrl(url) {
@@ -1917,7 +1917,7 @@
   }
 
   function openSettingsModal() {
-    el('settingServerUrl').value = getApiBase();
+    if (el('settingServerUrl')) el('settingServerUrl').value = getApiBase();
     el('settingNewPin').value = '';
     el('pinStatusHelp').textContent = state.settings.pinEnabled
       ? 'PIN protection is currently ENABLED. Enter a new PIN to change it, or click Disable PIN.'
@@ -2424,12 +2424,14 @@
     });
 
     // Import & Webhook Modal
-    el('btnOpenImport').addEventListener('click', () => {
-      el('csvImportResult').classList.add('hidden');
-      el('webhookTestResult').classList.add('hidden');
-      renderWebhookInfo();
-      openModal('importModal');
-    });
+    if (el('btnOpenImport')) {
+      el('btnOpenImport').addEventListener('click', () => {
+        el('csvImportResult').classList.add('hidden');
+        el('webhookTestResult').classList.add('hidden');
+        renderWebhookInfo();
+        openModal('importModal');
+      });
+    }
 
     el('btnDownloadSampleCsv').addEventListener('click', () => {
       const sample = [
@@ -2503,18 +2505,21 @@
 
     el('settingsForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const prevBase = getApiBase();
-      const nextBase = el('settingServerUrl').value.trim().replace(/\/+$/, '');
-      setApiBase(nextBase);
+      const serverInput = el('settingServerUrl');
+      if (serverInput) {
+        const prevBase = getApiBase();
+        const nextBase = serverInput.value.trim().replace(/\/+$/, '');
+        setApiBase(nextBase);
 
-      if (isEmbeddedApk() && nextBase && nextBase !== prevBase) {
-        state.offlineMode = false;
-        closeModal('settingsModal');
-        connectLiveUpdates();
-        await flushOfflineQueue();
-        await refreshAll();
-        showToast('Server URL saved & connected');
-        return;
+        if (isEmbeddedApk() && nextBase && nextBase !== prevBase) {
+          state.offlineMode = false;
+          closeModal('settingsModal');
+          connectLiveUpdates();
+          await flushOfflineQueue();
+          await refreshAll();
+          showToast('Server URL saved & connected');
+          return;
+        }
       }
 
       const body = {};

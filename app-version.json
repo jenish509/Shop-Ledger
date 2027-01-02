@@ -1,7 +1,7 @@
 {
-  "versionCode": 6,
-  "versionName": "2.4.0",
+  "versionCode": 7,
+  "versionName": "2.4.1",
   "apkName": "Kashish-Night-Wear.apk",
   "downloadUrl": "https://shop-ledger-qnth.onrender.com/download/Kashish-Night-Wear.apk",
-  "releaseNotes": "Instant app launch (no Render loading screen) and reliable JK Quotations fetch with cold-start retry"
+  "releaseNotes": "Cleaner header, JK Quotations toolbar, and Settings screen"
 }

@@ -55,9 +55,6 @@
           <button type="button" id="btnRefresh" class="btn btn-secondary" title="Refresh and sync latest data">
             <span>🔄 Refresh</span>
           </button>
-          <button type="button" id="btnOpenImport" class="btn btn-secondary">
-            <span>⚡ Auto-Import / API</span>
-          </button>
           <button type="button" id="btnExportAll" class="btn btn-secondary">
             <span>⬇ Export CSV</span>
           </button>
@@ -282,10 +279,6 @@
             <button type="button" id="btnQtnToday" class="btn btn-secondary btn-sm">Today</button>
             <button type="button" id="btnQtnAllDays" class="btn btn-secondary btn-sm">All Days</button>
           </div>
-          <label class="qtn-url-wrap">
-            <span>Quotation App URL:</span>
-            <input id="qtnSourceUrlInput" type="url" placeholder="https://jk-traders-quotation-1.onrender.com" />
-          </label>
         </div>
 
         <div id="qtnActionBar" class="qtn-action-bar">
@@ -473,15 +466,6 @@
         <button type="button" class="btn btn-icon modal-close" data-close="settingsModal">✕</button>
       </div>
       <form id="settingsForm" class="stack-md">
-        <div class="card-section">
-          <h4>Server Connection (For Mobile App / APK)</h4>
-          <p class="muted">Leave blank in a web browser. In the Android APK, enter your Render URL (e.g. https://shop-ledger-qnth.onrender.com) or local Wi-Fi URL.</p>
-          <label class="field">
-            <span>Server URL</span>
-            <input id="settingServerUrl" type="url" placeholder="https://shop-ledger-qnth.onrender.com" />
-          </label>
-        </div>
-
         <div class="card-section">
           <h4>Access PIN (Optional)</h4>
           <p class="muted" id="pinStatusHelp">Set a 4–8 digit PIN before hosting online so only family/staff can access the ledger.</p>
